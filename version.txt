@@ -1,4 +1,4 @@
-1.0.5
-Updates are found sooner after a new version is published, and a half-published update is never installed
-Stopping a recording asks where to save the video
-The Window area (snips and recordings) leaves out the taskbar
+1.0.6
+Recordings are saved to the folder you choose, even when Windows holds the new file for a moment
+If a folder cannot be written to, the reason is shown and Save As opens again
+Updates are found sooner after a new version is published
