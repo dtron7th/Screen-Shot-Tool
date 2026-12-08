@@ -29,6 +29,10 @@ Footer: **See my captures** opens the folder with all your captures. The 🎤 bu
 
 The 📌 pin keeps the panel open after each capture. When the panel isn't pinned, it hides when you click somewhere else, like Game Bar does.
 
+### Window area and the taskbar
+
+Picking a window (the **Window** area, or clicking a window in **Free rectangle**) never includes the Windows taskbar: the selection is trimmed to the usable part of the screen. Hovering the taskbar selects nothing, and hovering the desktop selects the screen without the taskbar. This works the same for snips and recordings.
+
 ### Screen recording
 
 1. Press **● Record**. The area chooser opens in the area picked in the ribbon's drop-down; press **1** Full screen, **2** Window, **3** UI or **4** Free select to switch.

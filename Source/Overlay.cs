@@ -263,8 +263,8 @@ namespace Sozin
                         if (pressed || dragging) break;
                         IntPtr h = IntPtr.Zero;
                         try { h = PickWindow(p); } catch { }
-                        if (h == IntPtr.Zero) { sel = Rectangle.Empty; autoWin = false; label = ""; break; }
-                        Rectangle r = Native.WindowBounds(h);
+                        if (h == IntPtr.Zero || Native.IsTaskbar(h)) { sel = Rectangle.Empty; autoWin = false; label = ""; break; }
+                        Rectangle r = Native.WindowArea(h);   // never includes the taskbar
                         r.Intersect(vs);
                         sel = r; autoWin = true;
                         string t = WindowTitle(h);
@@ -275,12 +275,13 @@ namespace Sozin
                     {
                         IntPtr h = IntPtr.Zero;
                         try { h = PickWindow(p); } catch { }
-                        if (h != IntPtr.Zero)
+                        if (h != IntPtr.Zero && Native.IsTaskbar(h)) { sel = Rectangle.Empty; label = ""; }   // the taskbar itself is never a window to snip
+                        else if (h != IntPtr.Zero)
                         {
-                            Rectangle r = Native.WindowBounds(h);
+                            Rectangle r = Native.WindowArea(h);   // never includes the taskbar
                             r.Intersect(vs);
                             sel = r;
-                            string t = WindowTitle(h);
+                            string t = Native.IsDesktop(h) ? "Desktop" : WindowTitle(h);
                             label = (t.Length > 0 ? t + "  ·  " : "") + r.Width + " × " + r.Height;
                         }
                         break;
@@ -349,7 +350,7 @@ namespace Sozin
             if (top != IntPtr.Zero)
             {
                 Uia.Element w = new Uia.Element();
-                w.Bounds = Native.WindowBounds(top); w.Kind = "Window"; w.Name = WindowTitle(top);
+                w.Bounds = Native.WindowArea(top); w.Kind = "Window"; w.Name = WindowTitle(top);
                 all.Add(w);
             }
             // keep panels big enough to be a "window", drop near-duplicates, order by size

@@ -159,6 +159,42 @@ namespace Sozin
             return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
         }
 
+        static string ClassOf(IntPtr h)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(64);
+            GetClassName(h, sb, 64);
+            return sb.ToString();
+        }
+
+        public static bool IsTaskbar(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return false;
+            string c = ClassOf(h);
+            return c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
+        }
+
+        public static bool IsDesktop(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return false;
+            string c = ClassOf(h);
+            return c == "Progman" || c == "WorkerW";
+        }
+
+        // A window's area without the taskbar: trimmed to the usable area of the screen it's mostly on
+        public static Rectangle WindowArea(IntPtr h)
+        {
+            Rectangle r = WindowBounds(h);
+            Screen best = null; long most = -1;
+            foreach (Screen sc in Screen.AllScreens)
+            {
+                Rectangle i = Rectangle.Intersect(r, sc.Bounds);
+                long a = i.IsEmpty ? 0 : (long)i.Width * i.Height;
+                if (a > most) { most = a; best = sc; }
+            }
+            if (best != null) r.Intersect(best.WorkingArea);
+            return r;
+        }
+
         // A window that can be snipped: visible, not minimised, not one of our temporary windows
         public static bool IsSnippable(IntPtr h)
         {
