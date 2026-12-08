@@ -26,11 +26,13 @@ namespace Sozin
         public bool OpenText;      // text extractor: show the text in a window
         public bool Back;          // Tab: go back to the ribbon
         public string SwitchTo;    // 1-4: reopen with another snipping area
+        public Rectangle Area;     // the chosen area in screen pixels (for recordings)
     }
 
     sealed class Overlay : AnimForm
     {
         public event Action<SnipResult> Done;
+        public bool ForRecord;     // choosing an area to record: returns the area, not a picture
         readonly string mode;
         readonly Bitmap shot, dim;
         readonly Rectangle vs;               // virtual screen in physical pixels
@@ -422,6 +424,15 @@ namespace Sozin
                 return;
             }
             if (sel.Width < 2 || sel.Height < 2) return;
+            if (ForRecord)
+            {
+                Rectangle a = sel;
+                a.Intersect(vs);
+                if (a.Width < 16 || a.Height < 16) return;
+                res.Area = a;
+                Finish(res);
+                return;
+            }
             Rectangle r = ToClient(sel);
             r.Intersect(new Rectangle(0, 0, shot.Width, shot.Height));
             if (r.Width < 2 || r.Height < 2) return;
@@ -757,6 +768,7 @@ namespace Sozin
         string HintText()
         {
             string h = HintCore();
+            if (ForRecord) h = "Record  ·  " + h.Replace("Free rectangle", "Free select").Replace("click to snip", "click to record");
             if (textPhase) return h + "  ·  Tab ribbon";
             return IsArea(mode) ? h + "  ·  1 Full  2 Window  3 UI  4 Rect  ·  Tab ribbon" : h + "  ·  Tab ribbon";
         }
@@ -842,7 +854,7 @@ namespace Sozin
             // hint banner
             Rectangle hr = HintRect();
             Theme.FillRound(g, hr, hr.Height / 2f, Color.FromArgb(240, 31, 31, 31), Theme.Line);
-            string icon = mode == "color" ? "picker" : mode == "text" ? "textscan" : Theme.ModeIcon(mode);
+            string icon = ForRecord ? "record" : mode == "color" ? "picker" : mode == "text" ? "textscan" : Theme.ModeIcon(mode);
             float isz = Theme.D(18);
             Theme.Icon(g, icon, new RectangleF(hr.X + Theme.D(16), hr.Y + (hr.Height - isz) / 2f, isz, isz), Theme.Accent, 1.7f);
             Theme.Text_(g, HintText(), Theme.Ui(10f), Theme.Text, new RectangleF(hr.X + Theme.D(42), hr.Y, hr.Width - Theme.D(50), hr.Height), StringAlignment.Near);

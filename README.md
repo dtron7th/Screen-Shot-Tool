@@ -17,7 +17,7 @@ Nothing needs installing. .NET Framework 4.8 comes with Windows 10 and 11.
 | Group | Button | What it does |
 |---|---|---|
 | 1 | 📷 **Screenshot** | Captures the whole screen (every monitor) |
-| 1 | ● **Record** | Records the screen to MP4. Press it again, or press ■ on the red REC bar, to stop |
+| 1 | ● **Record** | Records part or all of the screen to MP4 — see *Screen recording* below |
 | 2 | **Snipping area ▾** | Click the left side to snip. Click ▾ to choose the area: **Full screen**, **Window**, **Individual UI** or **Free rectangle** |
 | 3 | 💧 **Color picker** | Shows a magnifier. Click a pixel to copy its HEX code. The result window also shows RGB and HSL, plus your recent colors |
 | 3 | [T] **Text extractor** | Drag a box around any text on screen. Every word inside is highlighted in place, ready to copy (see below) |
@@ -28,6 +28,15 @@ Footer: **See my captures** opens the folder with all your captures. The 🎤 bu
 **Thin bar:** in ⚙ settings, turn on **Thin bar at the top of the screen**. The panel then becomes one slim row docked at the top centre of your screen, with the same buttons. Hover over a button to see what it does. Drag the Sozin logo on the left to move the bar. Turn the setting off to get the full panel back.
 
 The 📌 pin keeps the panel open after each capture. When the panel isn't pinned, it hides when you click somewhere else, like Game Bar does.
+
+### Screen recording
+
+1. Press **● Record**. The area chooser opens in the area picked in the ribbon's drop-down; press **1** Full screen, **2** Window, **3** UI or **4** Free select to switch.
+2. Click a screen, window or UI element, or drag a free area. Recording starts right away, and a red outline shows what's being recorded (it never appears in the video).
+3. While recording, the ribbon turns into the **recording ribbon**: a timer, **Pause / Resume** and **Stop**. Paused time isn't counted and isn't in the video; the outline turns orange while paused. Press **Tab** to hide the recording ribbon and Tab again to bring it back (it comes back without taking the keyboard from what you're recording; Tab doesn't reach other apps while recording, Alt+Tab still works).
+4. **Stop** saves one MP4 to *Pictures › Sozin Snippets › Recordings* and offers to open it.
+
+The 🎤 button in the footer decides whether the microphone is recorded. The first recording downloads the video engine (ffmpeg) once if no other Sozin app has it.
 
 ### Text extractor
 
@@ -137,7 +146,7 @@ Shift, Ctrl, Alt and Win combinations with Print Screen (for example Win+Shift+S
 
 - **Recording** uses ffmpeg. If the Streamer or the Youtube Downloader already downloaded ffmpeg, the Snippet Tool uses that copy. Otherwise it downloads ffmpeg once (about 100 MB).
 - **Text extractor** uses the OCR engine built into Windows. Each snip is read three ways (as captured, high contrast, and inverted), and the results are merged, so light text on dark backgrounds is found too. It reads the languages you have installed in Windows (Settings › Time & language › Language).
-- The app's own windows (the panel, toasts and the REC bar) never appear in your screenshots or recordings.
+- The app's own windows (the panel, the recording ribbon, toasts and the recording outline) never appear in your screenshots or recordings.
 - Imported fonts are kept in `%APPDATA%\Sozin Snippet Tool\Fonts`, so they're still there next time.
 - If the app crashes, details are saved to `%APPDATA%\Sozin Snippet Tool\error.log`.
 

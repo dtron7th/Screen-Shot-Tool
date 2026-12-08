@@ -59,6 +59,23 @@ namespace Sozin
             if (!File.Exists(Exe)) throw new Exception("ffmpeg.exe was not found in the download.");
         }
 
+        // ffmpeg has no DPI manifest. Without this, on a scaled display (125%, 150%…) Windows would hand it a
+        // shrunken desktop and the recorded area would be off. Same as ticking "Override high DPI scaling → Application".
+        public static void MakeDpiAware()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"))
+                {
+                    string cur = k.GetValue(Exe) as string ?? "";
+                    if (cur.IndexOf("HIGHDPIAWARE", StringComparison.OrdinalIgnoreCase) >= 0) return;
+                    string v = cur.Trim().Length == 0 ? "~ HIGHDPIAWARE" : (cur.StartsWith("~") ? cur.Trim() + " HIGHDPIAWARE" : "~ " + cur.Trim() + " HIGHDPIAWARE");
+                    k.SetValue(Exe, v);
+                }
+            }
+            catch { }
+        }
+
         public static string Q(string a)
         {
             if (a == null) return "\"\"";
@@ -127,22 +144,31 @@ namespace Sozin
         }
     }
 
-    // ---------------- screen recorder (whole desktop, optional microphone) → MP4 ----------------
+    // ---------------- screen recorder (a chosen area of the screen, optional microphone) → MP4 ----------------
+    //   Pause works in segments: pausing finishes the current piece, resuming starts a new one, and Stop
+    //   joins the pieces into one MP4 (no re-encoding).
     sealed class Recorder
     {
         Process proc;
         readonly StringBuilder log = new StringBuilder();
+        readonly List<string> segments = new List<string>();
+        readonly object gate = new object();
+        string micName, segDir;
+        TimeSpan done;              // length of the finished pieces
+        DateTime segStart;
         public string File_;
-        public DateTime Started;
+        public Rectangle Area;      // what is being recorded, in physical screen pixels
         public bool WithMic;
-        public bool Running { get { return proc != null && !proc.HasExited; } }
+        public bool Active;         // a recording is in progress (running or paused)
+        public bool Paused;
+        public bool Running { get { return Active; } }
         public event Action<string> Failed;
 
-        public void Start(bool mic)
+        public void Start(bool mic, Rectangle area)
         {
             Directory.CreateDirectory(Store.VideosDir);
             File_ = Path.Combine(Store.VideosDir, "Recording " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".mp4");
-            string micName = null;
+            micName = null;
             if (mic)
             {
                 List<string> mics = FF.Mics();
@@ -150,49 +176,115 @@ namespace Sozin
                 micName = mics.Contains(pref) ? pref : (mics.Count > 0 ? mics[0] : null);
             }
             WithMic = micName != null;
+            // x264 needs an even width and height
+            Rectangle vs = Native.VirtualScreen;
+            area.Intersect(vs);
+            area.Width &= ~1; area.Height &= ~1;
+            if (area.Width < 16 || area.Height < 16) throw new Exception("That area is too small to record.");
+            Area = area;
+            FF.MakeDpiAware();
+            segDir = Path.Combine(Path.GetTempPath(), "SozinSnippetRec", DateTime.Now.Ticks.ToString());
+            Directory.CreateDirectory(segDir);
+            segments.Clear();
+            done = TimeSpan.Zero;
+            Paused = false;
+            Active = true;
+            StartSegment();
+        }
+
+        void StartSegment()
+        {
+            string seg = Path.Combine(segDir, "part" + segments.Count.ToString("000") + ".mp4");
             int fps = Store.GetInt("Fps", 30);
             StringBuilder a = new StringBuilder("-hide_banner -loglevel error -y ");
-            a.Append("-thread_queue_size 1024 -rtbufsize 256M -f gdigrab -framerate " + fps + " -draw_mouse 1 -i desktop ");
-            if (WithMic) a.Append("-thread_queue_size 1024 -f dshow -audio_buffer_size 50 -i " + FF.Q("audio=" + micName) + " ");
+            a.Append("-rtbufsize 256M -f gdigrab -framerate " + fps + " -draw_mouse 1 ");
+            a.Append("-offset_x " + Area.X + " -offset_y " + Area.Y + " -video_size " + Area.Width + "x" + Area.Height + " -i desktop ");
+            if (WithMic) a.Append("-f dshow -audio_buffer_size 50 -i " + FF.Q("audio=" + micName) + " ");
             a.Append("-map 0:v ");
             if (WithMic) a.Append("-map 1:a ");
-            a.Append("-vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" -c:v libx264 -preset ultrafast -tune zerolatency -crf 22 -pix_fmt yuv420p ");
-            if (WithMic) a.Append("-c:a aac -b:a 160k ");
-            a.Append("-movflags +faststart " + FF.Q(File_));
-            proc = FF.Start(a.ToString(), true);
-            proc.EnableRaisingEvents = true;
-            proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (log) { log.AppendLine(e.Data); } };
-            proc.BeginErrorReadLine();
-            proc.BeginOutputReadLine();
-            Started = DateTime.Now;
-            Process mine = proc;
-            proc.Exited += delegate
+            a.Append("-c:v libx264 -preset ultrafast -tune zerolatency -crf 22 -pix_fmt yuv420p -r " + fps + " ");
+            if (WithMic) a.Append("-c:a aac -b:a 160k -ar 48000 ");
+            a.Append("-movflags +faststart " + FF.Q(seg));
+            lock (log) log.Length = 0;
+            Process p = FF.Start(a.ToString(), true);
+            p.EnableRaisingEvents = true;
+            p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) lock (log) { log.AppendLine(e.Data); } };
+            p.BeginErrorReadLine();
+            p.BeginOutputReadLine();
+            lock (gate) { proc = p; segments.Add(seg); }
+            segStart = DateTime.Now;
+            p.Exited += delegate
             {
-                if (mine != proc) return;   // a normal stop clears proc first
+                lock (gate) { if (p != proc) return; proc = null; }   // a normal pause/stop clears proc first
                 string msg;
                 lock (log) msg = log.ToString().Trim();
-                proc = null;
+                Active = false;
                 if (Failed != null) Failed(msg.Length > 0 ? msg : "The recorder stopped unexpectedly.");
             };
         }
 
-        // Asks ffmpeg to finish the file cleanly; returns the saved path or null
-        public string Stop()
+        // Asks ffmpeg to finish the current piece cleanly
+        void EndSegment()
         {
-            Process p = proc;
-            proc = null;
-            if (p == null) return null;
+            Process p;
+            lock (gate) { p = proc; proc = null; }
+            if (p == null) return;
+            done += DateTime.Now - segStart;
             try { p.StandardInput.Write("q"); p.StandardInput.Flush(); } catch { }
             if (!p.WaitForExit(10000)) { try { p.Kill(); } catch { } }
             try { p.Dispose(); } catch { }
-            return File.Exists(File_) && new FileInfo(File_).Length > 0 ? File_ : null;
         }
+
+        // Pause / resume take a moment (the piece is finished on disk): call them off the UI thread
+        public void Pause()
+        {
+            if (!Active || Paused) return;
+            Paused = true;
+            EndSegment();
+        }
+
+        public void Resume()
+        {
+            if (!Active || !Paused) return;
+            StartSegment();
+            Paused = false;
+        }
+
+        // Finishes the recording; returns the saved MP4 or null
+        public string Stop()
+        {
+            if (!Active) return null;
+            EndSegment();
+            Active = false; Paused = false;
+            List<string> parts = new List<string>();
+            foreach (string sg in segments) if (File.Exists(sg) && new FileInfo(sg).Length > 2048) parts.Add(sg);
+            string result = null;
+            try
+            {
+                if (parts.Count == 1) { File.Copy(parts[0], File_, true); result = File_; }
+                else if (parts.Count > 1)
+                {
+                    string list = Path.Combine(segDir, "parts.txt");
+                    StringBuilder sb = new StringBuilder();
+                    foreach (string pt in parts) sb.Append("file '" + pt.Replace("\\", "/").Replace("'", "'\\''") + "'\n");
+                    File.WriteAllText(list, sb.ToString(), new UTF8Encoding(false));
+                    FF.RunText("-hide_banner -loglevel error -y -f concat -safe 0 -i " + FF.Q(list) + " -c copy -movflags +faststart " + FF.Q(File_), 120000);
+                    if (File.Exists(File_) && new FileInfo(File_).Length > 0) result = File_;
+                    else { File.Copy(parts[0], File_, true); result = File_; }   // joining failed: keep at least the first piece
+                }
+            }
+            catch { }
+            try { Directory.Delete(segDir, true); } catch { }
+            return result != null && File.Exists(result) && new FileInfo(result).Length > 0 ? result : null;
+        }
+
+        public TimeSpan Length { get { return Active && !Paused ? done + (DateTime.Now - segStart) : done; } }
 
         public string Elapsed
         {
             get
             {
-                TimeSpan t = DateTime.Now - Started;
+                TimeSpan t = Length;
                 return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"mm\:ss");
             }
         }

@@ -18,7 +18,7 @@ namespace Sozin
         readonly Native.KeyboardHook kb;
         readonly Toast toast = new Toast();
         readonly Recorder rec = new Recorder();
-        readonly RecordBar bar;
+        readonly RecFrame recFrame = new RecFrame();
         ColorWindow colorWin;
         TextWindow textWin;
         Overlay overlay;
@@ -31,12 +31,11 @@ namespace Sozin
         {
             panel = new CapturePanel(this);
             IntPtr force = panel.Handle;   // so hooks and threads can BeginInvoke onto the UI thread
-            bar = new RecordBar(this);
             rec.Failed += delegate(string msg)
             {
                 panel.BeginInvoke((MethodInvoker)delegate
                 {
-                    bar.End(); RefreshPanel();
+                    EndRecordingUi();
                     string first = msg.Split('\n')[0].Trim();
                     toast.Pop("Recording stopped", first, null, "record", null, 8000);
                 });
@@ -123,9 +122,12 @@ namespace Sozin
             set { Store.Set("Mode", value); }
         }
         public bool MicOn { get { return Store.GetBool("MicOn", true); } set { Store.Set("MicOn", value); } }
-        public bool Recording { get { return rec.Running; } }
+        public bool Recording { get { return rec.Active; } }
+        public bool RecordPaused { get { return rec.Paused; } }
         public bool RecordingMic { get { return rec.WithMic; } }
-        public string RecordTime { get { return rec.Running ? rec.Elapsed : "00:00"; } }
+        public string RecordTime { get { return rec.Active ? rec.Elapsed : "00:00"; } }
+        public Rectangle RecordArea { get { return rec.Area; } }
+        public string RecordAreaName = "";
         public bool Busy { get { return overlay != null; } }
 
         public void RefreshPanel()
@@ -176,6 +178,14 @@ namespace Sozin
         bool OnKey(int vk, bool down)
         {
             if (overlay != null) return overlay.HandleKey(vk, down);
+            if (vk == 0x09 && rec.Active)                                         // Tab while recording: hide / show the recording ribbon
+            {
+                foreach (int m in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })        // Shift/Ctrl/Alt/Win+Tab stay Windows' own
+                    if ((GetAsyncKeyState(m) & 0x8000) != 0) return false;
+                if (down) { if (!tabDown) { tabDown = true; panel.BeginInvoke((MethodInvoker)ToggleRecordRibbon); } }
+                else tabDown = false;
+                return true;
+            }
             if (vk != 0x2C || !PrintScreen.Replaced) return false;              // VK_SNAPSHOT
             foreach (int m in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })            // Shift, Ctrl, Alt, Win: leave Windows' own combos alone
                 if ((GetAsyncKeyState(m) & 0x8000) != 0) return false;
@@ -203,14 +213,16 @@ namespace Sozin
         }
 
         // ---------------- panel ----------------
-        public void ShowPanel()
+        public void ShowPanel() { ShowPanel(true); }
+
+        public void ShowPanel(bool activate)
         {
             if (overlay != null) return;
             if (panel.Thin)
             {
                 panel.PlaceTopCenter(Theme.D(4));   // thin bar docks along the top of the screen
                 panel.UpdateTips();
-                panel.ShowFront();
+                if (activate) panel.ShowFront(); else panel.ShowQuiet();
                 return;
             }
             panel.FinishAnim();
@@ -222,7 +234,16 @@ namespace Sozin
                     { panel.Location = new Point(x, y); placed = true; }
             if (!placed) panel.PlaceTopCenter(Theme.D(90));
             panel.UpdateTips();
-            panel.ShowFront();
+            if (activate) panel.ShowFront(); else panel.ShowQuiet();
+        }
+
+        bool tabDown;
+
+        void ToggleRecordRibbon()
+        {
+            if (!rec.Active) return;
+            if (panel.Visible && !panel.Leaving) panel.Hide();
+            else ShowPanel(false);   // comes back without taking the keyboard from what you're recording
         }
 
         void TogglePanel()
@@ -235,7 +256,10 @@ namespace Sozin
         public void Screenshot() { Snip("screenshot"); }
 
         // mode: screenshot | full | window | toolbar | rect | color | text
-        public void Snip(string mode)
+        public void Snip(string mode) { Snip(mode, false); }
+
+        // forRecord: pick the area to record (Full screen / Window / UI / Free select) instead of taking a picture
+        public void Snip(string mode, bool forRecord)
         {
             if (overlay != null) return;
             bool reshow = panel.Visible && panel.Pinned;
@@ -253,22 +277,31 @@ namespace Sozin
                 catch (Exception ex) { capturing = false; toast.Pop("Capture failed", ex.Message, null, "camera", null, 6000); ShowPendingUpdate(); return; }
                 capturing = false;
 
-                if (mode == "screenshot" || (mode == "full" && Screen.AllScreens.Length == 1))
+                if (forRecord && mode == "full" && Screen.AllScreens.Length == 1)
+                {
+                    frozen.Dispose();
+                    StartRecording(Screen.PrimaryScreen.Bounds, mode);
+                    return;
+                }
+                if (!forRecord && (mode == "screenshot" || (mode == "full" && Screen.AllScreens.Length == 1)))
                 {
                     HandleImage(frozen, mode == "screenshot" ? "Screenshot" : "Snip");
                     if (reshow) ShowPanel();
                     ShowPendingUpdate();
                     return;
                 }
-                OpenOverlay(frozen, vs, mode, reshow);
+                OpenOverlay(frozen, vs, mode, reshow, forRecord);
             };
             t.Start();
         }
 
         // Shows the snip screen on a frozen picture. Keys 1-4 reopen it with another area on the same picture; Tab goes back to the ribbon.
-        void OpenOverlay(Bitmap frozen, Rectangle vs, string mode, bool reshow)
+        void OpenOverlay(Bitmap frozen, Rectangle vs, string mode, bool reshow) { OpenOverlay(frozen, vs, mode, reshow, false); }
+
+        void OpenOverlay(Bitmap frozen, Rectangle vs, string mode, bool reshow, bool forRecord)
         {
             Overlay o = new Overlay(frozen, vs, mode);
+            o.ForRecord = forRecord;
             overlay = o;
             o.Done += delegate(SnipResult r)
             {
@@ -277,11 +310,21 @@ namespace Sozin
                 {
                     Mode = r.SwitchTo;                 // the key also changes the ribbon's snipping area
                     RefreshPanel();
-                    if (r.SwitchTo == "full" && Screen.AllScreens.Length == 1) { HandleImage(frozen, "Snip"); if (reshow) ShowPanel(); return; }
-                    OpenOverlay(frozen, vs, r.SwitchTo, reshow);
+                    if (r.SwitchTo == "full" && Screen.AllScreens.Length == 1)
+                    {
+                        if (forRecord) { frozen.Dispose(); StartRecording(Screen.PrimaryScreen.Bounds, "full"); return; }
+                        HandleImage(frozen, "Snip"); if (reshow) ShowPanel(); return;
+                    }
+                    OpenOverlay(frozen, vs, r.SwitchTo, reshow, forRecord);
                     return;
                 }
                 frozen.Dispose();
+                if (forRecord)
+                {
+                    if (r.Back || r.Cancelled || r.Area.IsEmpty) { if (r.Back || reshow) ShowPanel(); ShowPendingUpdate(); return; }
+                    StartRecording(r.Area, r.Mode);
+                    return;
+                }
                 if (r.Back) { ShowPanel(); ShowPendingUpdate(); return; }
                 OnSnip(r);
                 if (reshow) ShowPanel();
@@ -442,52 +485,106 @@ namespace Sozin
         // ---------------- recording ----------------
         public void ToggleRecord()
         {
-            if (rec.Running)
-            {
-                bar.End();
-                RefreshPanel();
-                toast.Pop("Saving recording…", "Finishing the video file", null, "record", null, 0);
-                Thread th = new Thread(delegate()
-                {
-                    string file = rec.Stop();
-                    panel.BeginInvoke((MethodInvoker)delegate
-                    {
-                        RefreshPanel();
-                        if (file != null) toast.Pop("Recording saved", Path.GetFileName(file) + "  ·  click to open", null, "record", delegate { Open(file); }, 8000);
-                        else toast.Pop("Recording was not saved", "The recorder did not produce a file.", null, "record", null, 8000);
-                    });
-                });
-                th.IsBackground = true;
-                th.Start();
-                return;
-            }
-            if (starting) return;
+            if (rec.Active) { StopRecording(); return; }
+            if (starting || overlay != null) return;
+            Snip(IsAreaMode(Mode) ? Mode : "full", true);   // choose what to record first
+        }
+
+        static bool IsAreaMode(string m) { return m == "full" || m == "window" || m == "ui" || m == "rect"; }
+
+        void StartRecording(Rectangle area, string mode)
+        {
+            if (starting || rec.Active) return;
             starting = true;
-            if (!panel.Pinned) panel.Hide();
             bool mic = MicOn;
-            toast.Pop("Starting recording…", mic ? "Screen + microphone" : "Screen only", null, "record", null, 0);
+            RecordAreaName = Theme.ModeName(mode).Replace("Free rectangle", "Free select");
+            toast.Pop("Starting recording…", RecordAreaName + "  ·  " + area.Width + " × " + area.Height + (mic ? "  ·  with microphone" : ""), null, "record", null, 0);
             Thread t = new Thread(delegate()
             {
                 string err = null;
                 try
                 {
                     FF.Ensure(delegate(string s) { panel.BeginInvoke((MethodInvoker)delegate { toast.Pop("Getting ready to record", s, null, "record", null, 0); }); });
-                    rec.Start(mic);
+                    rec.Start(mic, area);
                 }
                 catch (Exception ex) { err = ex.Message; }
                 panel.BeginInvoke((MethodInvoker)delegate
                 {
                     starting = false;
-                    if (err != null) { toast.Pop("Could not start recording", err, null, "record", null, 8000); return; }
-                    if (!rec.Running) return;   // ffmpeg already quit; its Failed message explains why
-                    bar.Begin();
-                    RefreshPanel();
-                    string sub = mic && !rec.WithMic ? "No microphone found — recording the screen only" : "Press Print Screen, then ■ — or use the stop button on the bar";
-                    toast.Pop("Recording", sub, null, "record", null, 3500);
+                    if (err != null) { toast.Pop("Could not start recording", err, null, "record", null, 8000); ShowPanel(); return; }
+                    if (!rec.Active) return;   // ffmpeg already quit; its Failed message explains why
+                    if (!FillsAScreen(rec.Area)) recFrame.ShowAround(rec.Area);   // outline what's being recorded
+                    panel.SetRecording(true);
+                    ShowPanel();
+                    string sub = mic && !rec.WithMic ? "No microphone found — recording the screen only" : "Stop or pause from the recording ribbon  ·  Tab hides or shows it";
+                    toast.Pop("Recording " + RecordAreaName.ToLower(), sub, null, "record", null, 3000);
                 });
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        static bool FillsAScreen(Rectangle a)
+        {
+            foreach (Screen sc in Screen.AllScreens) if (sc.Bounds == a || (Math.Abs(sc.Bounds.Width - a.Width) <= 1 && Math.Abs(sc.Bounds.Height - a.Height) <= 1 && sc.Bounds.Location == a.Location)) return true;
+            return false;
+        }
+
+        bool pausing;
+
+        public void PauseResumeRecording()
+        {
+            if (!rec.Active || pausing) return;
+            pausing = true;
+            bool toPause = !rec.Paused;
+            RefreshPanel();
+            Thread t = new Thread(delegate()
+            {
+                string err = null;
+                try { if (toPause) rec.Pause(); else rec.Resume(); }
+                catch (Exception ex) { err = ex.Message; }
+                panel.BeginInvoke((MethodInvoker)delegate
+                {
+                    pausing = false;
+                    recFrame.SetPaused(rec.Paused);
+                    RefreshPanel();
+                    if (err != null) toast.Pop("Couldn't " + (toPause ? "pause" : "resume"), err, null, "record", null, 6000);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        public bool RecordBusy { get { return pausing || stopping; } }
+        bool stopping;
+
+        void StopRecording()
+        {
+            if (stopping) return;
+            stopping = true;
+            EndRecordingUi();
+            toast.Pop("Saving recording…", "Finishing the video file", null, "record", null, 0);
+            Thread th = new Thread(delegate()
+            {
+                string file = rec.Stop();
+                panel.BeginInvoke((MethodInvoker)delegate
+                {
+                    stopping = false;
+                    RefreshPanel();
+                    if (file != null) toast.Pop("Recording saved", Path.GetFileName(file) + "  ·  click to open", null, "record", delegate { Open(file); }, 8000);
+                    else toast.Pop("Recording was not saved", "The recorder did not produce a file.", null, "record", null, 8000);
+                });
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+
+        // Back to the normal ribbon, and take the outline away
+        void EndRecordingUi()
+        {
+            recFrame.Hide();
+            panel.SetRecording(false);
+            RefreshPanel();
         }
 
         // ---------------- menus ----------------
@@ -509,7 +606,8 @@ namespace Sozin
                 DarkMenu.Item(m, "Open capture panel", "camera", delegate { ShowPanel(); }).Font = Theme.UiSemi(10f);
                 DarkMenu.Item(m, "Screenshot (whole screen)", "monitor", delegate { Screenshot(); });
                 DarkMenu.Item(m, "Snip — " + Theme.ModeName(Mode), Theme.ModeIcon(Mode), delegate { Snip(Mode); });
-                DarkMenu.Item(m, rec.Running ? "Stop recording" : "Record the screen", rec.Running ? "stop" : "record", delegate { ToggleRecord(); });
+                if (rec.Active) DarkMenu.Item(m, rec.Paused ? "Resume recording" : "Pause recording", rec.Paused ? "record" : "stop", delegate { PauseResumeRecording(); });
+            DarkMenu.Item(m, rec.Active ? "Stop recording" : "Record the screen", rec.Active ? "stop" : "record", delegate { ToggleRecord(); });
                 DarkMenu.Item(m, "Color picker", "picker", delegate { Snip("color"); });
                 DarkMenu.Item(m, "Text extractor", "textscan", delegate { Snip("text"); });
                 DarkMenu.Item(m, "See my captures", "gallery", delegate { OpenCaptures(); });
@@ -570,7 +668,7 @@ namespace Sozin
         void Exit()
         {
             if (overlay != null) overlay.Cancel();
-            if (rec.Running) { bar.End(); rec.Stop(); }
+            if (rec.Active) { EndRecordingUi(); rec.Stop(); }
             tray.Visible = false;
             kb.Dispose();
             ExitThread();

@@ -121,6 +121,13 @@ namespace Sozin
                         break;
                     case "record": g.FillEllipse(b, 6.5f, 6.5f, 11, 11); break;
                     case "stop": using (GraphicsPath r = Round(new RectangleF(7, 7, 10, 10), 1.5f)) g.FillPath(b, r); break;
+                    case "pause":
+                        using (GraphicsPath r = Round(new RectangleF(7, 6, 3.6f, 12), 1.2f)) g.FillPath(b, r);
+                        using (GraphicsPath r = Round(new RectangleF(13.4f, 6, 3.6f, 12), 1.2f)) g.FillPath(b, r);
+                        break;
+                    case "play":
+                        using (GraphicsPath r = new GraphicsPath()) { r.AddPolygon(new[] { new PointF(8.5f, 5.8f), new PointF(18.5f, 12), new PointF(8.5f, 18.2f) }); g.FillPath(b, r); }
+                        break;
                     case "monitor":
                         using (GraphicsPath r = Round(new RectangleF(2.5f, 4, 19, 13), 2)) g.DrawPath(p, r);
                         g.DrawLine(p, 8, 20.5f, 16, 20.5f); g.DrawLine(p, 12, 17, 12, 20.5f); break;

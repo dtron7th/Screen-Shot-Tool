@@ -14,6 +14,8 @@ namespace Sozin
         readonly App app;
         static readonly int Circ = 58, Gap = 22, SepPad = 22, PillW = 214, Pad = 22;
         int bodyTop, circleY;
+        bool recording, blink;          // recording: the ribbon becomes the recording ribbon (timer · pause · stop)
+        readonly Timer recTick = new Timer();
 
         public CapturePanel(App app)
         {
@@ -23,6 +25,30 @@ namespace Sozin
             ShowPin = true;
             Pinned = Store.GetBool("Pinned", false);
             Compact = Store.GetBool("ThinBar", false);
+            recTick.Interval = 500;
+            recTick.Tick += delegate { blink = !blink; if (Visible) Invalidate(); };
+            ApplySize();
+        }
+
+        public bool InRecording { get { return recording; } }
+
+        // Shown while recording without taking focus from the app being recorded
+        bool quiet;
+        protected override bool ShowWithoutActivation { get { return quiet; } }
+        public void ShowQuiet()
+        {
+            quiet = true;
+            try { EnsureShown(); } finally { quiet = false; }
+        }
+
+        // Swap between the capture ribbon and the recording ribbon
+        public void SetRecording(bool on)
+        {
+            if (recording == on) return;
+            recording = on;
+            Title = on ? "Recording" : "Capture";
+            TitleIcon = on ? "record" : "camera";
+            if (on) recTick.Start(); else recTick.Stop();
             ApplySize();
         }
 
@@ -38,7 +64,12 @@ namespace Sozin
         void ApplySize()
         {
             SlideFrom = Compact ? new Point(0, -Theme.D(72)) : new Point(0, Theme.D(72));   // thin bar drops down, panel rises
-            if (Compact)
+            if (recording)
+            {
+                if (Compact) ClientSize = new Size(Theme.D(TPad + TBtn + TSep + 150 + TSep + TBtn * 2 + TGap + TSep + TBtn + 170 + TPad), Theme.D(TH));
+                else ClientSize = new Size(Theme.D(Pad + RTimerW + SepPad * 2 + 1 + Circ * 2 + Gap + Pad), HeaderH + Theme.D(126));
+            }
+            else if (Compact)
             {
                 int w = TPad + TBtn + TSep + TBtn * 2 + TGap + TSep + TPillW + TSep + TBtn * 3 + TGap * 2 + TSep + TBtn * 5 + TGap * 4 + TPad;
                 ClientSize = new Size(Theme.D(w), Theme.D(TH));
@@ -55,6 +86,103 @@ namespace Sozin
         // ---- thin bar metrics ----
         const int TH = 44, TBtn = 34, TGap = 4, TSep = 15, TPillW = 176, TPad = 6;
         readonly System.Collections.Generic.List<int> seps = new System.Collections.Generic.List<int>();
+
+        const int RTimerW = 196;
+
+        // ---- recording ribbon ----
+        void LayoutRecThin()
+        {
+            seps.Clear();
+            int b = Theme.D(TBtn), y = (ClientSize.Height - b) / 2, x = Theme.D(TPad);
+            Hits.Add(new Hit("logo", new Rectangle(x, y, b, b), "Sozin Snippet Tool — drag to move"));
+            Find("logo").Enabled = false;
+            x += b; seps.Add(x + Theme.D(TSep) / 2); x += Theme.D(TSep);
+            timerR = new Rectangle(x, y, Theme.D(150), b); x += Theme.D(150);
+            seps.Add(x + Theme.D(TSep) / 2); x += Theme.D(TSep);
+            Hits.Add(new Hit("rpause", new Rectangle(x, y, b, b), "")); x += b + Theme.D(TGap);
+            Hits.Add(new Hit("rstop", new Rectangle(x, y, b, b), "Stop and save the recording")); x += b;
+            seps.Add(x + Theme.D(TSep) / 2); x += Theme.D(TSep);
+            infoR = new Rectangle(x, y, ClientSize.Width - x - Theme.D(TPad), b);
+            UpdateTips();
+        }
+
+        void LayoutRec()
+        {
+            bodyTop = HeaderH;
+            circleY = bodyTop + Theme.D(22);
+            int c = Theme.D(Circ), x = Theme.D(Pad);
+            timerR = new Rectangle(x, circleY - Theme.D(4), Theme.D(RTimerW), c + Theme.D(34));
+            x += Theme.D(RTimerW) + Theme.D(SepPad * 2 + 1);
+            Hits.Add(new Hit("rpause", new Rectangle(x, circleY, c, c), ""));
+            x += c + Theme.D(Gap);
+            Hits.Add(new Hit("rstop", new Rectangle(x, circleY, c, c), "Stop and save the recording"));
+            UpdateTips();
+        }
+
+        Rectangle timerR, infoR;
+
+        string RecInfo()
+        {
+            Rectangle a = app.RecordArea;
+            return app.RecordAreaName + "  ·  " + a.Width + " × " + a.Height;
+        }
+
+        void PaintRecDot(Graphics g, float cx, float cy, float d)
+        {
+            bool on = app.RecordPaused || blink;
+            Color c = app.RecordPaused ? Theme.Accent : (on ? Theme.Rec : Color.FromArgb(120, 20, 28));
+            using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
+        }
+
+        void PaintRecThin(Graphics g)
+        {
+            int w = ClientSize.Width, h = ClientSize.Height;
+            using (SolidBrush bg = new SolidBrush(Theme.Header)) g.FillRectangle(bg, 0, 0, w, h);
+            using (Pen p = new Pen(Theme.Line))
+                foreach (int sx in seps) g.DrawLine(p, sx, Theme.D(10), sx, h - Theme.D(10));
+            Hit logo = Find("logo");
+            float ls = Theme.D(20);
+            Theme.Icon(g, "logo", new RectangleF(logo.R.X + (logo.R.Width - ls) / 2f, logo.R.Y + (logo.R.Height - ls) / 2f, ls, ls), Theme.Text, 2f);
+            Theme.Hq(g);
+            PaintRecDot(g, timerR.X + Theme.D(10), timerR.Y + timerR.Height / 2f, Theme.D(10));
+            Theme.Text_(g, (app.RecordPaused ? "PAUSED  " : "REC  ") + app.RecordTime, Theme.UiSemi(10.5f), app.RecordPaused ? Theme.Accent : Theme.Text,
+                new RectangleF(timerR.X + Theme.D(22), timerR.Y, timerR.Width - Theme.D(22), timerR.Height), StringAlignment.Near);
+            foreach (string id in new[] { "rpause", "rstop" })
+            {
+                Hit hh = Find(id);
+                bool stop = id == "rstop";
+                Color fill = stop ? (IsHover(id) ? Color.FromArgb(248, 40, 56) : Theme.Rec) : (IsDown(id) ? Theme.CirclePress : IsHover(id) ? Theme.CircleHover : Color.Empty);
+                if (fill != Color.Empty) Theme.FillRound(g, hh.R, Theme.D(6), fill, Color.Empty);
+                float s2 = Theme.D(18);
+                string icon = stop ? "stop" : app.RecordPaused ? "play" : "pause";
+                Color ic = app.RecordBusy && !stop ? Theme.Faint : (stop ? Color.White : Theme.Text);
+                Theme.Icon(g, icon, new RectangleF(hh.R.X + (hh.R.Width - s2) / 2f, hh.R.Y + (hh.R.Height - s2) / 2f, s2, s2), ic, 1.5f);
+            }
+            float ms = Theme.D(16);
+            Theme.Icon(g, app.RecordingMic ? "mic" : "mic-off", new RectangleF(infoR.X, infoR.Y + (infoR.Height - ms) / 2f, ms, ms), app.RecordingMic ? Theme.Accent : Theme.Faint, 1.6f);
+            Theme.Text_(g, RecInfo(), Theme.Ui(9f), Theme.Muted, new RectangleF(infoR.X + Theme.D(22), infoR.Y, infoR.Width - Theme.D(22), infoR.Height), StringAlignment.Near);
+        }
+
+        void PaintRec(Graphics g)
+        {
+            int w = ClientSize.Width, h = ClientSize.Height;
+            using (SolidBrush b = new SolidBrush(Theme.Body)) g.FillRectangle(b, 0, HeaderH + 1, w, h - HeaderH - 1);
+            Hit pz = Find("rpause");
+            int sx = pz.R.X - Theme.D(SepPad) - 1;
+            using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, sx, circleY + Theme.D(6), sx, circleY + Theme.D(Circ) + Theme.D(26));
+            Theme.Hq(g);
+            // timer block: ● 00:12, then what is being recorded
+            float d = Theme.D(14);
+            PaintRecDot(g, timerR.X + d / 2 + Theme.D(2), timerR.Y + Theme.D(26), d);
+            Theme.Text_(g, app.RecordTime, Theme.UiSemi(22f), app.RecordPaused ? Theme.Accent : Theme.Text,
+                new RectangleF(timerR.X + d + Theme.D(10), timerR.Y, timerR.Width - d - Theme.D(10), Theme.D(52)), StringAlignment.Near);
+            string state = app.RecordPaused ? "Paused" : "Recording";
+            Theme.Text_(g, state + (app.RecordingMic ? "  ·  mic on" : "  ·  no mic"), Theme.Ui(9f), app.RecordPaused ? Theme.Accent : Color.FromArgb(255, 120, 120),
+                new RectangleF(timerR.X, timerR.Y + Theme.D(50), timerR.Width, Theme.D(18)), StringAlignment.Near);
+            Theme.Text_(g, RecInfo(), Theme.Ui(8.5f), Theme.Muted, new RectangleF(timerR.X, timerR.Y + Theme.D(68), timerR.Width, Theme.D(18)), StringAlignment.Near);
+            CircleButton(g, pz, app.RecordPaused ? "play" : "pause", app.RecordPaused ? "Resume" : "Pause", false);
+            CircleButton(g, Find("rstop"), "stop", "Stop", true);
+        }
 
         void LayoutThin()
         {
@@ -147,6 +275,7 @@ namespace Sozin
 
         protected override void LayoutBody()
         {
+            if (recording) { if (Compact) LayoutRecThin(); else LayoutRec(); return; }
             if (Compact) { LayoutThin(); return; }
             bodyTop = HeaderH;
             circleY = bodyTop + Theme.D(22);
@@ -183,7 +312,9 @@ namespace Sozin
             Hit mic = Find("mic");
             if (mic != null) mic.Tip = app.MicOn ? "Microphone is ON for recordings (click to turn off)" : "Microphone is OFF for recordings (click to turn on)";
             Hit rec = Find("rec");
-            if (rec != null) rec.Tip = app.Recording ? "Stop recording" : "Record the screen";
+            if (rec != null) rec.Tip = app.Recording ? "Stop recording" : "Record the screen — choose Full screen, Window, UI or Free select (the area menu sets which one opens first)";
+            Hit pz = Find("rpause");
+            if (pz != null) pz.Tip = (app.RecordPaused ? "Resume recording" : "Pause recording") + "   (Tab hides or shows this ribbon)";
         }
 
         protected override void OnHit(string id)
@@ -194,6 +325,8 @@ namespace Sozin
                 case "pin": Pinned = !Pinned; Store.Set("Pinned", Pinned); Invalidate(); return;
                 case "shot": app.Screenshot(); return;
                 case "rec": app.ToggleRecord(); return;
+                case "rpause": app.PauseResumeRecording(); return;
+                case "rstop": app.ToggleRecord(); return;
                 case "snip": app.Snip(app.Mode); return;
                 case "snipmenu": ShowModeMenu(); return;
                 case "color": app.Snip("color"); return;
@@ -229,7 +362,7 @@ namespace Sozin
         {
             base.OnDeactivate(e);
             // Like Game Bar: an unpinned panel tucks away when you click somewhere else
-            if (!Pinned && Visible && !app.Busy)
+            if (!Pinned && Visible && !app.Busy && !recording)
                 BeginInvoke((MethodInvoker)delegate
                 {
                     if (!Pinned && Visible && Form.ActiveForm == null && !app.MenuOpen) Hide();
@@ -244,6 +377,7 @@ namespace Sozin
 
         protected override void PaintBody(Graphics g)
         {
+            if (recording) { if (Compact) PaintRecThin(g); else PaintRec(g); return; }
             if (Compact) { PaintThin(g); return; }
             int w = ClientSize.Width, h = ClientSize.Height, fy = h - Theme.D(52);
             using (SolidBrush b = new SolidBrush(Theme.Body)) g.FillRectangle(b, 0, HeaderH + 1, w, h - HeaderH - 1);

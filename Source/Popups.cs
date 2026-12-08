@@ -418,82 +418,51 @@ namespace Sozin
         }
     }
 
-    // ---------------- Recording bar (shows while recording; not captured in the video) ----------------
-    sealed class RecordBar : AnimForm
+    // ---------------- outline around the area being recorded (click-through, never in the video) ----------------
+    sealed class RecFrame : Form
     {
-        readonly App app;
-        readonly Timer tick = new Timer();
-        bool blink, hoverStop;
-        Rectangle stopR;
+        bool paused;
+        const int B = 3;
 
-        public RecordBar(App app)
+        public RecFrame()
         {
-            this.app = app;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
-            BackColor = Theme.Header;
-            ClientSize = new Size(Theme.D(210), Theme.D(44));
-            SlideFrom = new Point(0, -Theme.D(64));
-            stopR = new Rectangle(ClientSize.Width - Theme.D(40), Theme.D(6), Theme.D(32), Theme.D(32));
-            tick.Interval = 500;
-            tick.Tick += delegate { if (!app.Recording) { End(); app.RefreshPanel(); return; } blink = !blink; Invalidate(); app.RefreshPanel(); };
+            BackColor = Color.Magenta;
+            TransparencyKey = Color.Magenta;
+            DoubleBuffered = true;
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
-            get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x8 | 0x08000000; cp.ClassStyle |= 0x20000; return cp; }
+            get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x20 | 0x80000 | 0x08000000; return cp; }   // toolwindow, click-through, layered, no-activate
         }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); Native.ExcludeFromCapture(Handle); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.ExcludeFromCapture(Handle); }
 
-        public void Begin()
+        public void ShowAround(Rectangle area)
         {
-            FinishAnim();
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int top = Store.GetBool("ThinBar", false) ? Theme.D(58) : Theme.D(10);   // stay clear of the thin bar
-            Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + top);
-            tick.Start();
+            paused = false;
+            Bounds = Rectangle.Inflate(area, B, B);   // the line sits just outside the recorded pixels
             Show();
+            Invalidate();
         }
 
-        public void End() { tick.Stop(); Hide(); }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            bool h = stopR.Contains(e.Location);
-            if (h != hoverStop) { hoverStop = h; Invalidate(); }
-            Cursor = h ? Cursors.Hand : Cursors.SizeAll;
-            base.OnMouseMove(e);
-        }
-        protected override void OnMouseLeave(EventArgs e) { hoverStop = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && !stopR.Contains(e.Location)) Native.DragWindow(Handle);
-        }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left && stopR.Contains(e.Location)) app.ToggleRecord();
-        }
+        public void SetPaused(bool p) { paused = p; if (Visible) Invalidate(); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Graphics g = e.Graphics;
-            Theme.Hq(g);
-            using (Pen p = new Pen(Theme.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-            int d = Theme.D(12);
-            using (SolidBrush b = new SolidBrush(blink ? Theme.Rec : Color.FromArgb(120, 20, 28))) g.FillEllipse(b, Theme.D(16), (Height - d) / 2, d, d);
-            Theme.Text_(g, "REC  " + app.RecordTime, Theme.UiSemi(10.5f), Theme.Text, new RectangleF(Theme.D(36), 0, Theme.D(110), Height), StringAlignment.Near);
-            float ms = Theme.D(16);
-            Theme.Icon(g, app.RecordingMic ? "mic" : "mic-off", new RectangleF(stopR.X - Theme.D(28), (Height - ms) / 2f, ms, ms), app.RecordingMic ? Theme.Accent : Theme.Faint, 1.6f);
-            using (SolidBrush b = new SolidBrush(hoverStop ? Color.FromArgb(248, 40, 56) : Theme.Rec)) g.FillEllipse(b, stopR);
-            float s = Theme.D(18);
-            Theme.Icon(g, "stop", new RectangleF(stopR.X + (stopR.Width - s) / 2f, stopR.Y + (stopR.Height - s) / 2f, s, s), Color.White, 1.5f);
+            Color c = paused ? Theme.Accent : Theme.Rec;
+            using (SolidBrush b = new SolidBrush(c))
+            {
+                e.Graphics.FillRectangle(b, 0, 0, Width, B);
+                e.Graphics.FillRectangle(b, 0, Height - B, Width, B);
+                e.Graphics.FillRectangle(b, 0, 0, B, Height);
+                e.Graphics.FillRectangle(b, Width - B, 0, B, Height);
+            }
         }
     }
 }
