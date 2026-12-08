@@ -38,7 +38,7 @@ Picking a window (the **Window** area, or clicking a window in **Free rectangle*
 1. Press **● Record**. The area chooser opens in the area picked in the ribbon's drop-down; press **1** Full screen, **2** Window, **3** UI or **4** Free select to switch.
 2. Click a screen, window or UI element, or drag a free area. Recording starts right away, and a red outline shows what's being recorded (it never appears in the video).
 3. While recording, the ribbon turns into the **recording ribbon**: a timer, **Pause / Resume** and **Stop**. Paused time isn't counted and isn't in the video; the outline turns orange while paused. Press **Tab** to hide the recording ribbon and Tab again to bring it back (it comes back without taking the keyboard from what you're recording; Tab doesn't reach other apps while recording, Alt+Tab still works).
-4. **Stop** saves one MP4 to *Pictures › Sozin Snippets › Recordings* and offers to open it.
+4. **Stop** finishes the video and opens Windows' **Save As** window so you choose where the MP4 goes (it remembers the last folder). Cancel keeps it in *Pictures › Sozin Snippets › Recordings*. A message then lets you open it.
 
 The 🎤 button in the footer decides whether the microphone is recorded. The first recording downloads the video engine (ffmpeg) once if no other Sozin app has it.
 

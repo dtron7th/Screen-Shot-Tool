@@ -571,12 +571,64 @@ namespace Sozin
                 {
                     stopping = false;
                     RefreshPanel();
-                    if (file != null) toast.Pop("Recording saved", Path.GetFileName(file) + "  ·  click to open", null, "record", delegate { Open(file); }, 8000);
-                    else toast.Pop("Recording was not saved", "The recorder did not produce a file.", null, "record", null, 8000);
+                    if (file == null) { toast.Pop("Recording was not saved", "The recorder did not produce a file.", null, "record", null, 8000); return; }
+                    AskWhereToSave(file);
                 });
             });
             th.IsBackground = true;
             th.Start();
+        }
+
+        // After Stop: Windows' Save As window picks where the video goes. Cancel keeps it in Sozin Snippets › Recordings.
+        void AskWhereToSave(string file)
+        {
+            toast.HideNow();
+            string target = null;
+            using (Form owner = new Form())
+            using (SaveFileDialog d = new SaveFileDialog())
+            {
+                // a tiny invisible top-most owner, so the dialog opens in front of whatever you were recording
+                owner.FormBorderStyle = FormBorderStyle.None; owner.ShowInTaskbar = false; owner.TopMost = true;
+                owner.StartPosition = FormStartPosition.Manual; owner.Size = new Size(1, 1); owner.Opacity = 0;
+                Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+                owner.Location = new Point(wa.X + wa.Width / 2, wa.Y + wa.Height / 3);
+                owner.Show();
+                Native.ForceForeground(owner.Handle);
+                d.Title = "Save recording";
+                d.Filter = "MP4 video (*.mp4)|*.mp4";
+                d.DefaultExt = "mp4";
+                d.AddExtension = true;
+                d.OverwritePrompt = true;
+                d.FileName = Path.GetFileName(file);
+                string dir = Store.Get("RecSaveDir", "");
+                if (dir.Length == 0 || !Directory.Exists(dir)) dir = Path.GetDirectoryName(file);
+                d.InitialDirectory = dir;
+                if (d.ShowDialog(owner) == DialogResult.OK) target = d.FileName;
+            }
+            if (target == null || string.Equals(Path.GetFullPath(target), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))
+            {
+                toast.Pop("Recording saved", (target == null ? "Kept in Sozin Snippets › Recordings  ·  " : "") + Path.GetFileName(file) + "  ·  click to open", null, "record", delegate { Open(file); }, 8000);
+                return;
+            }
+            Store.Set("RecSaveDir", Path.GetDirectoryName(target));
+            toast.Pop("Saving recording…", Path.GetFileName(target), null, "record", null, 0);
+            Thread mv = new Thread(delegate()
+            {
+                string err = null;
+                try
+                {
+                    if (File.Exists(target)) File.Delete(target);   // Save As already asked before replacing it
+                    File.Move(file, target);                        // works across drives too
+                }
+                catch (Exception ex) { err = ex.Message; }
+                panel.BeginInvoke((MethodInvoker)delegate
+                {
+                    if (err == null) toast.Pop("Recording saved", target + "  ·  click to open", null, "record", delegate { Open(target); }, 8000);
+                    else toast.Pop("Couldn't save it there — kept in Recordings", err, null, "record", delegate { Open(file); }, 10000);
+                });
+            });
+            mv.IsBackground = true;
+            mv.Start();
         }
 
         // Back to the normal ribbon, and take the outline away
