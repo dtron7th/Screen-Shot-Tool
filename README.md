@@ -165,10 +165,11 @@ Edit the files in `Source\`, then double-click `Source\build.bat`. Keep to C# 5 
 
 ## Updates
 
-Every time Snippet Tool starts, it checks [github.com/dtron7th/Screen-Shot-Tool](https://github.com/dtron7th/Screen-Shot-Tool) for a newer version. If there is one, a window in the middle of the screen asks you to update.
+Every time Snippet Tool starts, and every time you press **Print Screen**, it checks [github.com/dtron7th/Screen-Shot-Tool](https://github.com/dtron7th/Screen-Shot-Tool) for a newer version. If there is one, a window in the middle of the screen asks you to update.
 
 - **Update** downloads the new `Snippet Tool.exe`, swaps it in when the app closes, and starts the new version (a "Snippet Tool updated" message confirms it).
-- **Later** skips it until the next start.
+- **Later** skips it until the next start or Print Screen press.
+- If the check finds an update while you're snipping, the window waits until the snip is finished, so it never ends up in a capture.
 - The tray menu has **Check for updates** too, which also shows the version you're on.
 
 **Publishing an update:** raise `Version` in `Source/Updater.cs`, rebuild, then push the new `Snippet Tool.exe` together with `version.txt` to the `main` branch. The first line of `version.txt` is the new version number (e.g. `1.0.1`); any lines after it are shown in the update window as what's new.

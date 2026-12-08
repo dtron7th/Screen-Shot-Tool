@@ -1,2 +1,2 @@
-1.0.0
-First release with automatic updates
+1.0.1
+Checks for updates every time you press Print Screen

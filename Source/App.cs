@@ -74,6 +74,30 @@ namespace Sozin
         }
 
         UpdateWindow updateWin;
+        string pendingVer, pendingNotes;   // found while a snip was on screen: shown once it's finished
+        bool prtChecking, capturing;
+
+        // Every Print Screen press also asks GitHub for a newer version (in the background, never slowing the capture)
+        void CheckOnPrintScreen()
+        {
+            if (prtChecking) return;
+            prtChecking = true;
+            Updater.Check(panel, delegate(string v, string notes)
+            {
+                prtChecking = false;
+                pendingVer = v; pendingNotes = notes;
+                ShowPendingUpdate();
+            }, delegate(string why) { prtChecking = false; });
+        }
+
+        void ShowPendingUpdate()
+        {
+            if (pendingVer == null) return;
+            if (overlay != null || capturing) return;   // still snipping: wait until it's done
+            string v = pendingVer, n = pendingNotes;
+            pendingVer = null; pendingNotes = null;
+            panel.BeginInvoke((MethodInvoker)delegate { ShowUpdate(v, n); });
+        }
 
         void ShowUpdate(string version, string notes)
         {
@@ -169,6 +193,7 @@ namespace Sozin
 
         void OnPrintScreen()
         {
+            CheckOnPrintScreen();
             switch (Store.Get("PrtScAction", "snip"))
             {
                 case "snip": Snip(Mode); break;
@@ -216,6 +241,7 @@ namespace Sozin
             bool reshow = panel.Visible && panel.Pinned;
             panel.HideNow();                 // gone straight away, so the snip never detects our own panel
             toast.HideNow();
+            capturing = true;                // an update window found now must not land in the picture
             System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
             t.Interval = 220;   // let the panel fade out first
             t.Tick += delegate
@@ -224,12 +250,14 @@ namespace Sozin
                 Rectangle vs = Native.VirtualScreen;
                 Bitmap frozen;
                 try { frozen = Native.CaptureScreen(vs); }
-                catch (Exception ex) { toast.Pop("Capture failed", ex.Message, null, "camera", null, 6000); return; }
+                catch (Exception ex) { capturing = false; toast.Pop("Capture failed", ex.Message, null, "camera", null, 6000); ShowPendingUpdate(); return; }
+                capturing = false;
 
                 if (mode == "screenshot" || (mode == "full" && Screen.AllScreens.Length == 1))
                 {
                     HandleImage(frozen, mode == "screenshot" ? "Screenshot" : "Snip");
                     if (reshow) ShowPanel();
+                    ShowPendingUpdate();
                     return;
                 }
                 OpenOverlay(frozen, vs, mode, reshow);
@@ -254,9 +282,10 @@ namespace Sozin
                     return;
                 }
                 frozen.Dispose();
-                if (r.Back) { ShowPanel(); return; }
+                if (r.Back) { ShowPanel(); ShowPendingUpdate(); return; }
                 OnSnip(r);
                 if (reshow) ShowPanel();
+                ShowPendingUpdate();
             };
             o.Show();
         }
