@@ -38,7 +38,7 @@ Picking a window (the **Window** area, or clicking a window in **Free rectangle*
 1. Press **● Record**. The area chooser opens in the area picked in the ribbon's drop-down; press **1** Full screen, **2** Window, **3** UI or **4** Free select to switch.
 2. Click a screen, window or UI element, or drag a free area. Recording starts right away, and a red outline shows what's being recorded (it never appears in the video).
 3. While recording, the ribbon turns into the **recording ribbon**: a timer, **Pause / Resume** and **Stop**. Paused time isn't counted and isn't in the video; the outline turns orange while paused. Press **Tab** to hide the recording ribbon and Tab again to bring it back (it comes back without taking the keyboard from what you're recording; Tab doesn't reach other apps while recording, Alt+Tab still works).
-4. **Stop** finishes the video and opens Windows' **Save As** window so you choose where the MP4 goes (it remembers the last folder). Cancel keeps it in *Pictures › Sozin Snippets › Recordings*. A message then lets you open it.
+4. **Stop** finishes the video and opens Windows' **Save As** window so you choose where the MP4 goes (it remembers the last folder). Cancel keeps it in *Pictures › Sozin Snippets › Recordings*. A message then lets you open it. If Windows is still holding the new video (antivirus or search indexing), it keeps trying for a few seconds and copies it if moving won't work. If the folder can't be written to at all, it says why and opens Save As again; the video is safe in Recordings meanwhile, and the details go to `error.log` in `%APPDATA%\Sozin Snippet Tool`.
 
 The 🎤 button in the footer decides whether the microphone is recorded. The first recording downloads the video engine (ffmpeg) once if no other Sozin app has it.
 
@@ -184,5 +184,7 @@ Every time Snippet Tool starts, and every time you press **Print Screen**, it ch
 - **Later** skips it until the next start or Print Screen press.
 - If the check finds an update while you're snipping, the window waits until the snip is finished, so it never ends up in a capture.
 - The tray menu has **Check for updates** too, which also shows the version you're on.
+
+The app reads `version.txt` through GitHub's API (fresh within about a minute of a push), falling back to the raw file. Before installing, it checks that the downloaded exe really is the new version, so a copy GitHub hasn't refreshed yet is never installed.
 
 **Publishing an update:** raise `Version` in `Source/Updater.cs`, rebuild, then push the new `Snippet Tool.exe` together with `version.txt` to the `main` branch. The first line of `version.txt` is the new version number (e.g. `1.0.1`); any lines after it are shown in the update window as what's new.

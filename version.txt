@@ -1,3 +1,4 @@
-1.0.4
+1.0.5
+Updates are found sooner after a new version is published, and a half-published update is never installed
 Stopping a recording asks where to save the video
 The Window area (snips and recordings) leaves out the taskbar

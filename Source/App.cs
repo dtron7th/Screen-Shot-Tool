@@ -580,7 +580,9 @@ namespace Sozin
         }
 
         // After Stop: Windows' Save As window picks where the video goes. Cancel keeps it in Sozin Snippets › Recordings.
-        void AskWhereToSave(string file)
+        void AskWhereToSave(string file) { AskWhereToSave(file, null); }
+
+        void AskWhereToSave(string file, string problem)
         {
             toast.HideNow();
             string target = null;
@@ -594,7 +596,7 @@ namespace Sozin
                 owner.Location = new Point(wa.X + wa.Width / 2, wa.Y + wa.Height / 3);
                 owner.Show();
                 Native.ForceForeground(owner.Handle);
-                d.Title = "Save recording";
+                d.Title = problem == null ? "Save recording" : "Couldn't save there (" + problem + ") — choose another folder";
                 d.Filter = "MP4 video (*.mp4)|*.mp4";
                 d.DefaultExt = "mp4";
                 d.AddExtension = true;
@@ -610,25 +612,57 @@ namespace Sozin
                 toast.Pop("Recording saved", (target == null ? "Kept in Sozin Snippets › Recordings  ·  " : "") + Path.GetFileName(file) + "  ·  click to open", null, "record", delegate { Open(file); }, 8000);
                 return;
             }
-            Store.Set("RecSaveDir", Path.GetDirectoryName(target));
-            toast.Pop("Saving recording…", Path.GetFileName(target), null, "record", null, 0);
+            toast.Pop("Saving recording…", target, null, "record", null, 0);
             Thread mv = new Thread(delegate()
             {
-                string err = null;
-                try
-                {
-                    if (File.Exists(target)) File.Delete(target);   // Save As already asked before replacing it
-                    File.Move(file, target);                        // works across drives too
-                }
-                catch (Exception ex) { err = ex.Message; }
+                string err = SaveRecordingAs(file, target);
                 panel.BeginInvoke((MethodInvoker)delegate
                 {
-                    if (err == null) toast.Pop("Recording saved", target + "  ·  click to open", null, "record", delegate { Open(target); }, 8000);
-                    else toast.Pop("Couldn't save it there — kept in Recordings", err, null, "record", delegate { Open(file); }, 10000);
+                    if (err == null)
+                    {
+                        Store.Set("RecSaveDir", Path.GetDirectoryName(target));
+                        toast.Pop("Recording saved", target + "  ·  click to open", null, "record", delegate { Open(target); }, 8000);
+                    }
+                    else AskWhereToSave(file, err);   // still safe in Recordings; let them pick another folder
                 });
             });
             mv.IsBackground = true;
             mv.Start();
+        }
+
+        // Puts the finished video at 'target'. A brand-new file is often held for a moment by antivirus or the
+        // search indexer, so keep trying for a while; if moving won't work, copy it. Returns null, or why it failed.
+        static string SaveRecordingAs(string file, string target)
+        {
+            Exception last = null;
+            for (int attempt = 0; attempt < 40; attempt++)          // up to ~12 seconds
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(target);
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    if (File.Exists(target)) File.Delete(target);   // Save As already asked before replacing it
+                    if (attempt < 20) File.Move(file, target);      // fast, works across drives too
+                    else
+                    {
+                        File.Copy(file, target, true);
+                        try { File.Delete(file); } catch { }        // the copy is what matters
+                    }
+                    return null;
+                }
+                catch (Exception ex) { last = ex; }   // busy or denied for now: wait a moment and try again (copying after ~6 s)
+                Thread.Sleep(300);
+            }
+            string why = last == null ? "unknown error" : last.Message;
+            if (last is UnauthorizedAccessException)
+                why = "Windows won't let Snippet Tool write to that folder. If Windows Security's Controlled folder access is on, allow Snippet Tool there or pick another folder";
+            try
+            {
+                Directory.CreateDirectory(Store.Dir);
+                File.AppendAllText(Path.Combine(Store.Dir, "error.log"), DateTime.Now + "  Saving a recording to " + target + " failed:\r\n" + last + "\r\n\r\n");
+            }
+            catch { }
+            return why;
         }
 
         // Back to the normal ribbon, and take the outline away

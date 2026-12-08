@@ -13,13 +13,31 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyVersion(Sozin.Updater.Version)]   // lets the updater check a downloaded exe's version
+
 namespace Sozin
 {
     static class Updater
     {
-        public const string Version = "1.0.4";
+        public const string Version = "1.0.6";
         public const string Repo = "dtron7th/Screen-Shot-Tool";
         const string Raw = "https://raw.githubusercontent.com/" + Repo + "/main/";
+        // GitHub's API serves the file as it is right now; the raw site can lag a few minutes behind a push
+        const string Api = "https://api.github.com/repos/" + Repo + "/contents/";
+
+        static string Fetch(string name)
+        {
+            try
+            {
+                using (WebClient wc = Client())
+                {
+                    wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github.raw";
+                    return wc.DownloadString(Api + name + "?ref=main");
+                }
+            }
+            catch { }   // API limit reached or blocked: fall back to the raw site
+            using (WebClient wc = Client()) return wc.DownloadString(Raw + name + Bust());
+        }
 
         static string Bust() { return "?t=" + DateTime.UtcNow.Ticks; }   // skip cached copies
 
@@ -49,7 +67,7 @@ namespace Sozin
                 try
                 {
                     string txt;
-                    using (WebClient wc = Client()) txt = wc.DownloadString(Raw + "version.txt" + Bust());
+                    txt = Fetch("version.txt");
                     string[] lines = txt.Replace("\r", "").Split('\n');
                     string v = lines[0].Trim().TrimStart('v', 'V');
                     if (!Newer(v, Version)) { if (other != null && ui.IsHandleCreated) ui.BeginInvoke((MethodInvoker)delegate { other("latest"); }); return; }
@@ -61,29 +79,56 @@ namespace Sozin
             });
         }
 
-        // Downloads the new exe next to the temp folder; progress(0–100), then done(path) or failed(message), on the UI thread
-        public static WebClient Download(Action<int> progress, Action<string> done, Action<string> failed)
+        // Downloads the new exe to the temp folder (API first, raw site if that fails); checks it really is version
+        // 'expect' before handing it over. progress(0–100), then done(path) or failed(message), on the UI thread.
+        public static WebClient Download(string expect, Action<int> progress, Action<string> done, Action<string> failed)
+        {
+            return DownloadFrom(true, expect, progress, done, failed);
+        }
+
+        static WebClient DownloadFrom(bool api, string expect, Action<int> progress, Action<string> done, Action<string> failed)
         {
             string tmp = Path.Combine(Path.GetTempPath(), "Sozin Snippet Tool update.exe");
             WebClient wc = Client();
+            if (api) wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github.raw";
             wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs e) { progress(e.ProgressPercentage); };
             wc.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs e)
             {
                 wc.Dispose();
                 if (e.Cancelled) return;
-                if (e.Error != null) { failed(e.Error.Message); return; }
+                if (e.Error != null)
+                {
+                    if (api) { DownloadFrom(false, expect, progress, done, failed); return; }
+                    failed(e.Error.Message); return;
+                }
                 try
                 {
                     // make sure it really is a program, not an error page
                     FileInfo fi = new FileInfo(tmp);
                     byte[] head = new byte[2];
                     using (FileStream fs = File.OpenRead(tmp)) fs.Read(head, 0, 2);
-                    if (fi.Length < 50 * 1024 || head[0] != 'M' || head[1] != 'Z') { failed("The download wasn't a valid Snippet Tool.exe."); return; }
+                    if (fi.Length < 50 * 1024 || head[0] != 'M' || head[1] != 'Z')
+                    {
+                        if (api) { DownloadFrom(false, expect, progress, done, failed); return; }
+                        failed("The download wasn't a valid Snippet Tool.exe."); return;
+                    }
+                    // and that it's the new version, not a copy GitHub hasn't refreshed yet
+                    Version got = null;
+                    try { got = System.Reflection.AssemblyName.GetAssemblyName(tmp).Version; } catch { }
+                    Version want = null;
+                    try { want = new Version(expect); } catch { }
+                    if (got != null && want != null && got < want)
+                    {
+                        if (api) { DownloadFrom(false, expect, progress, done, failed); return; }
+                        failed("GitHub is still publishing version " + expect + ". Try again in a few minutes.");
+                        return;
+                    }
                     done(tmp);
                 }
                 catch (Exception ex) { failed(ex.Message); }
             };
-            wc.DownloadFileAsync(new Uri(Raw + "Snippet%20Tool.exe" + Bust()), tmp);
+            string url = api ? Api + "Snippet%20Tool.exe?ref=main" : Raw + "Snippet%20Tool.exe" + Bust();
+            wc.DownloadFileAsync(new Uri(url), tmp);
             return wc;
         }
 
@@ -165,7 +210,7 @@ namespace Sozin
         void StartDownload()
         {
             state = "downloading"; pct = 0; error = null; Invalidate();
-            dl = Updater.Download(
+            dl = Updater.Download(version,
                 delegate(int p) { pct = p; Invalidate(); },
                 delegate(string file)
                 {
