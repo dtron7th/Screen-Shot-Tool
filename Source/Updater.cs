@@ -19,7 +19,7 @@ namespace Sozin
 {
     static class Updater
     {
-        public const string Version = "1.0.7";
+        public const string Version = "1.0.8";
         public const string Repo = "dtron7th/Screen-Shot-Tool";
         const string Raw = "https://raw.githubusercontent.com/" + Repo + "/main/";
         // GitHub's API serves the file as it is right now; the raw site can lag a few minutes behind a push

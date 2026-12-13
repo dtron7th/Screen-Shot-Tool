@@ -50,6 +50,25 @@ namespace Sozin
         public float FontPx;
         public Bitmap Cache;                // blur pixels
         public Bitmap Img;                  // pasted picture (Kind "image"), shared between undo copies
+        public float Angle;                 // pasted picture turned clockwise, degrees, around its centre
+
+        // Pasted pictures: A/B is the picture's own (unturned) box; it's drawn turned by Angle around the centre
+        public PointF Centre { get { RectangleF r = Bounds; return new PointF(r.X + r.Width / 2, r.Y + r.Height / 2); } }
+        public PointF ToWorld(PointF local)   // a point of the unturned box → where it really is
+        {
+            if (Angle == 0) return local;
+            PointF c = Centre; double t = Angle * Math.PI / 180, cs = Math.Cos(t), sn = Math.Sin(t);
+            float dx = local.X - c.X, dy = local.Y - c.Y;
+            return new PointF(c.X + (float)(dx * cs - dy * sn), c.Y + (float)(dx * sn + dy * cs));
+        }
+        public PointF ToLocal(PointF world)   // the reverse
+        {
+            if (Angle == 0) return world;
+            PointF c = Centre; double t = -Angle * Math.PI / 180, cs = Math.Cos(t), sn = Math.Sin(t);
+            float dx = world.X - c.X, dy = world.Y - c.Y;
+            return new PointF(c.X + (float)(dx * cs - dy * sn), c.Y + (float)(dx * sn + dy * cs));
+        }
+        public bool PictureContains(PointF world) { return Bounds.Contains(ToLocal(world)); }
 
         public Shape Copy() { Shape c = (Shape)MemberwiseClone(); c.Cache = null; c.Pts = new List<PointF>(Pts); return c; }
 
@@ -1246,6 +1265,26 @@ namespace Sozin
                 l.Add(new KeyValuePair<string, PointF>("b", new PointF(o.X + b.X * s, o.Y + b.Y * s)));
                 return l;
             }
+            if (sh.Kind == "image")
+            {
+                RectangleF b = sh.Bounds;
+                float mx = b.X + b.Width / 2, my = b.Y + b.Height / 2;
+                string[] ids = { "nw", "ne", "se", "sw", "n", "s", "e", "w" };
+                PointF[] pts = { new PointF(b.Left, b.Top), new PointF(b.Right, b.Top), new PointF(b.Right, b.Bottom), new PointF(b.Left, b.Bottom),
+                                 new PointF(mx, b.Top), new PointF(mx, b.Bottom), new PointF(b.Right, my), new PointF(b.Left, my) };
+                for (int k = 0; k < ids.Length; k++)
+                {
+                    PointF w = sh.ToWorld(pts[k]);
+                    l.Add(new KeyValuePair<string, PointF>(ids[k], new PointF(o.X + w.X * s, o.Y + w.Y * s)));
+                }
+                // rotate handle: on a stem above the top edge (screen distance stays the same at any zoom)
+                PointF top = sh.ToWorld(new PointF(mx, b.Top));
+                double t = sh.Angle * Math.PI / 180;
+                float stem = Theme.D(34);
+                PointF ts = new PointF(o.X + top.X * s, o.Y + top.Y * s);
+                l.Add(new KeyValuePair<string, PointF>("rot", new PointF(ts.X + (float)Math.Sin(t) * stem, ts.Y - (float)Math.Cos(t) * stem)));
+                return l;
+            }
             RectangleF r = ToScreen(HandleRect(sh));
             float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
             l.Add(new KeyValuePair<string, PointF>("nw", new PointF(r.Left, r.Top)));
@@ -1277,7 +1316,7 @@ namespace Sozin
         bool OnMark(Shape sh, PointF ip)
         {
             float tol = Theme.D(8) / s;
-            if (sh.Kind == "image") return sh.Bounds.Contains(ip);
+            if (sh.Kind == "image") return sh.PictureContains(ip);
             if (sh.Kind == "box" || sh.Kind == "blur") return RectangleF.Inflate(sh.Bounds, sh.Width / 2 + tol, sh.Width / 2 + tol).Contains(ip);
             return HitShape(sh, ip, tol);
         }
@@ -1297,6 +1336,7 @@ namespace Sozin
                 case "n": case "s": return Cursors.SizeNS;
                 case "e": case "w": return Cursors.SizeWE;
                 case "move": return Cursors.SizeAll;
+                case "rot": return Cursors.Hand;
                 default: return Cursors.Hand;
             }
         }
@@ -1315,6 +1355,27 @@ namespace Sozin
             float dx = ip.X - handleDown.X, dy = ip.Y - handleDown.Y;
             Shape c = handleOrig.Copy();
             string h = handleDrag;
+            if (h == "rot")
+            {
+                // turn around the centre by how far the handle has swung
+                PointF cc = handleOrig.Centre;
+                double a0 = Math.Atan2(handleDown.Y - cc.Y, handleDown.X - cc.X), a1 = Math.Atan2(ip.Y - cc.Y, ip.X - cc.X);
+                double ang = handleOrig.Angle + (a1 - a0) * 180 / Math.PI;
+                ang = ((ang % 360) + 540) % 360 - 180;                                         // -180 … 180
+                if ((ModifierKeys & Keys.Shift) != 0) ang = Math.Round(ang / 15) * 15;         // Shift: 15° steps
+                else { double q = Math.Round(ang / 90) * 90; if (Math.Abs(ang - q) < 3) ang = q; }   // gentle snap to straight
+                c.Angle = (float)(ang == -180 ? 180 : ang);
+                shapes[handleIdx] = c;
+                Flash("Rotated " + Math.Round(c.Angle) + "°   (hold Shift for 15° steps)");
+                return;
+            }
+            bool turned = c.Kind == "image" && c.Angle != 0 && h != "move";
+            if (turned)
+            {
+                // resize a turned picture in its own (unturned) frame
+                PointF lp = handleOrig.ToLocal(ip), ld = handleOrig.ToLocal(handleDown);
+                dx = lp.X - ld.X; dy = lp.Y - ld.Y;
+            }
             if (h == "move")
             {
                 c.A = new PointF(c.A.X + dx, c.A.Y + dy); c.B = new PointF(c.B.X + dx, c.B.Y + dy);
@@ -1372,6 +1433,15 @@ namespace Sozin
                 }
                 else { c.A = new PointF(L, T); c.B = new PointF(R, B); }   // box / blur / picture edges: Bounds sorts the corners
             }
+            if (turned)
+            {
+                // the new box was worked out unturned around the old centre; move it so it turns around its own centre
+                // without the fixed corner/edge sliding
+                RectangleF nb = c.Bounds;
+                PointF c1 = new PointF(nb.X + nb.Width / 2, nb.Y + nb.Height / 2), c1w = handleOrig.ToWorld(c1);
+                float sx = c1w.X - c1.X, sy = c1w.Y - c1.Y;
+                c.A = new PointF(c.A.X + sx, c.A.Y + sy); c.B = new PointF(c.B.X + sx, c.B.Y + sy);
+            }
             shapes[handleIdx] = c;
             Invalidate();
         }
@@ -1380,9 +1450,35 @@ namespace Sozin
         {
             Theme.Hq(g);
             float hs = Theme.D(10);
-            foreach (KeyValuePair<string, PointF> h in Handles(sh))
+            List<KeyValuePair<string, PointF>> hl = Handles(sh);
+            if (sh.Kind == "image")
+            {
+                // thin outline of the turned picture, and the stem up to the rotate handle
+                PointF[] q = new PointF[4];
+                for (int k = 0; k < 4; k++) q[k] = hl[k].Value;
+                using (Pen p = new Pen(Theme.Accent, 1.4f)) { p.DashPattern = new[] { 4f, 3f }; g.DrawPolygon(p, q); }
+                PointF topMid = hl[4].Value, rot = hl[8].Value;
+                using (Pen p = new Pen(Theme.Accent, 2f)) g.DrawLine(p, topMid, rot);
+            }
+            foreach (KeyValuePair<string, PointF> h in hl)
             {
                 bool hot = h.Key == (handleDrag ?? hoverHandle);
+                if (h.Key == "rot")
+                {
+                    float rz = Theme.D(hot ? 24 : 22);
+                    RectangleF rr = new RectangleF(h.Value.X - rz / 2, h.Value.Y - rz / 2, rz, rz);
+                    using (SolidBrush b = new SolidBrush(hot ? Theme.Accent : Color.White)) g.FillEllipse(b, rr);
+                    using (Pen p = new Pen(hot ? Color.White : Theme.Accent, 1.6f)) g.DrawEllipse(p, rr);
+                    // little circular arrow inside
+                    RectangleF ar = RectangleF.Inflate(rr, -rz * 0.26f, -rz * 0.26f);
+                    Color ic = hot ? Color.White : Theme.Accent;
+                    using (Pen p = new Pen(ic, 1.5f)) g.DrawArc(p, ar, -60, 270);
+                    double ea = 210 * Math.PI / 180;   // arrow tip at the end of the arc
+                    PointF tip = new PointF(ar.X + ar.Width / 2 + (float)Math.Cos(ea) * ar.Width / 2, ar.Y + ar.Height / 2 + (float)Math.Sin(ea) * ar.Height / 2);
+                    using (SolidBrush b = new SolidBrush(ic))
+                        g.FillPolygon(b, new[] { new PointF(tip.X - Theme.D(3), tip.Y - Theme.D(1)), new PointF(tip.X + Theme.D(2), tip.Y - Theme.D(3)), new PointF(tip.X + Theme.D(1), tip.Y + Theme.D(2.5f)) });
+                    continue;
+                }
                 float z = hot ? hs + Theme.D(3) : hs;
                 RectangleF hr = new RectangleF(h.Value.X - z / 2, h.Value.Y - z / 2, z, z);
                 using (SolidBrush b = new SolidBrush(hot ? Theme.Accent : Color.White)) { if (sh.Kind == "arrow") g.FillEllipse(b, hr); else g.FillRectangle(b, hr); }
@@ -1611,7 +1707,7 @@ namespace Sozin
             if (i < 0) { Invalidate(); return; }
             if (shapes[i].Kind == "arrow") selArrow = i;
             SyncFrom(shapes[i]);
-            if (!quiet) Flash(shapes[i].Kind == "image" ? "Picture selected — drag to move, corners resize  ·  Delete removes it  ·  Esc deselects"
+            if (!quiet) Flash(shapes[i].Kind == "image" ? "Picture selected — drag to move, corners resize, round handle rotates  ·  Delete removes it"
                                                   : "Selected — any setting you change updates it  ·  Delete removes it  ·  Esc deselects");
         }
 
@@ -1619,7 +1715,7 @@ namespace Sozin
         int ImageAt(PointF ip)
         {
             for (int i = shapes.Count - 1; i >= 0; i--)
-                if (shapes[i].Kind == "image" && shapes[i].Bounds.Contains(ip)) return i;
+                if (shapes[i].Kind == "image" && shapes[i].PictureContains(ip)) return i;
             return -1;
         }
 
@@ -1659,7 +1755,7 @@ namespace Sozin
             shapes.Add(sh);
             sel = shapes.Count - 1;
             if (tool == "crop" || tool == "extract") { tool = "box"; Relayout(); }   // a tab where it can be moved and resized
-            Flash("Pasted — drag to move, drag the corners to resize, Delete removes it");
+            Flash("Pasted — drag to move, corners resize, the round handle on top rotates");
             Invalidate();
         }
 
@@ -1965,7 +2061,7 @@ namespace Sozin
         {
             switch (sh.Kind)
             {
-                case "image": return sh.Bounds.Contains(p);
+                case "image": return sh.PictureContains(p);
                 case "pen":
                 case "hl":
                     for (int i = 0; i < sh.Pts.Count; i++)
@@ -2252,10 +2348,18 @@ namespace Sozin
                     {
                         if (sh.Img == null) break;
                         RectangleF r = sh.Bounds;
-                        InterpolationMode im = g.InterpolationMode;
+                        GraphicsState gs = g.Save();
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        if (sh.Angle != 0)
+                        {
+                            PointF c = sh.Centre;
+                            g.TranslateTransform(c.X, c.Y);
+                            g.RotateTransform(sh.Angle);
+                            g.TranslateTransform(-c.X, -c.Y);
+                        }
                         g.DrawImage(sh.Img, r);
-                        g.InterpolationMode = im;
+                        g.Restore(gs);
                         break;
                     }
                 case "pen":
