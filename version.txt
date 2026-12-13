@@ -1,4 +1,3 @@
-1.0.6
-Recordings are saved to the folder you choose, even when Windows holds the new file for a moment
-If a folder cannot be written to, the reason is shown and Save As opens again
-Updates are found sooner after a new version is published
+1.0.7
+Paste a copied image (Ctrl+V): add it on top of the screenshot, or open it as the picture to edit
+Ctrl+V on the capture ribbon opens a copied image in the editor

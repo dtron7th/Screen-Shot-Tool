@@ -375,6 +375,15 @@ namespace Sozin
         Bitmap lastShot;
         string lastShotPath;
 
+        // Ctrl+V on the ribbon (or the tray menu): open the copied image in the editor
+        public void PasteToEditor()
+        {
+            Bitmap pic = ClipImage.Get();
+            if (pic == null) { toast.Pop("Nothing to paste", "Copy an image first — in Chrome: right-click › Copy image", null, "pen", null, 5000); return; }
+            try { OpenEditor(pic, null); }
+            finally { pic.Dispose(); }   // the editor keeps its own copy
+        }
+
         // Ribbon "Editor" button: the latest capture; if none yet, the newest picture in Sozin Snippets; otherwise pick a file
         public void OpenSnippetEditor()
         {
@@ -732,6 +741,7 @@ namespace Sozin
             sv.Checked = Store.GetBool("AutoSave", true);
             m.Items.Add(new ToolStripSeparator());
             if (!forTray) DarkMenu.Item(m, "See my captures", "gallery", delegate { OpenCaptures(); });
+            DarkMenu.Item(m, "Paste image to edit  (Ctrl+V)", "pen", delegate { PasteToEditor(); });
             DarkMenu.Item(m, "Check for updates  (v" + Updater.Version + ")", "logo", delegate { CheckForUpdates(); });
             DarkMenu.Item(m, "Exit " + Theme.AppName, "x", delegate { Exit(); });
         }

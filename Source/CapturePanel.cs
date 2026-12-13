@@ -32,6 +32,13 @@ namespace Sozin
 
         public bool InRecording { get { return recording; } }
 
+        // Ctrl+V on the ribbon: open the copied image in the editor
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.V) && !recording) { if (!Pinned) Hide(); app.PasteToEditor(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         // Shown while recording without taking focus from the app being recorded
         bool quiet;
         protected override bool ShowWithoutActivation { get { return quiet; } }

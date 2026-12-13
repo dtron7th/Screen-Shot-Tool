@@ -49,6 +49,7 @@ namespace Sozin
         }
         public float FontPx;
         public Bitmap Cache;                // blur pixels
+        public Bitmap Img;                  // pasted picture (Kind "image"), shared between undo copies
 
         public Shape Copy() { Shape c = (Shape)MemberwiseClone(); c.Cache = null; c.Pts = new List<PointF>(Pts); return c; }
 
@@ -222,12 +223,18 @@ namespace Sozin
                 }
             }
             catch (Exception ex) { Flash("Couldn't open that picture — " + ex.Message); return; }
+            if (!LoadPicture(loaded, file, "Opened " + Path.GetFileName(file))) loaded.Dispose();
+        }
+
+        // Swap the picture being edited (asks first if there are unsaved edits). path: where it came from, or null
+        bool LoadPicture(Bitmap loaded, string path, string message)
+        {
             if (dirty)
             {
                 using (ConfirmBox c = new ConfirmBox("Open another picture?", "Your edits to this screenshot have not been saved.", "Open", "Keep editing"))
                 {
                     c.Location = new Point(Left + (Width - c.Width) / 2, Top + (Height - c.Height) / 2);
-                    if (c.ShowDialog(this) != DialogResult.Yes) { loaded.Dispose(); return; }
+                    if (c.ShowDialog(this) != DialogResult.Yes) return false;
                 }
             }
             ClearExtract();
@@ -241,13 +248,14 @@ namespace Sozin
             viewScale = -1;
             Bitmap old = img;
             img = loaded;
-            srcPath = file;
+            srcPath = path;
             crop = new Rectangle(0, 0, img.Width, img.Height);
             dirty = false;
             if (old != null) old.Dispose();
             Relayout();
             Invalidate();
-            Flash("Opened " + Path.GetFileName(file));
+            Flash(message);
+            return true;
         }
 
         // ---------------- settings ----------------
@@ -1115,6 +1123,7 @@ namespace Sozin
             else if (e.Control && (e.KeyCode == Keys.Y || (e.Shift && e.KeyCode == Keys.Z))) { Redo(); e.Handled = true; }
             else if (e.Control && e.KeyCode == Keys.S) { SaveOut(); e.Handled = true; }
             else if (e.Control && e.KeyCode == Keys.O) { OpenFile(); e.Handled = true; }
+            else if (e.Control && e.KeyCode == Keys.V) { PasteFromClipboard(); e.Handled = true; }
             else if (e.Control && e.KeyCode == Keys.C) { CopyOut(); e.Handled = true; }
             else if (e.KeyCode == Keys.Delete && SelShape() >= 0) { DeleteSel(); e.Handled = true; }
             else if (e.KeyCode == Keys.Escape && SelShape() >= 0) { sel = -1; Invalidate(); e.Handled = true; }
@@ -1268,6 +1277,7 @@ namespace Sozin
         bool OnMark(Shape sh, PointF ip)
         {
             float tol = Theme.D(8) / s;
+            if (sh.Kind == "image") return sh.Bounds.Contains(ip);
             if (sh.Kind == "box" || sh.Kind == "blur") return RectangleF.Inflate(sh.Bounds, sh.Width / 2 + tol, sh.Width / 2 + tol).Contains(ip);
             return HitShape(sh, ip, tol);
         }
@@ -1349,7 +1359,18 @@ namespace Sozin
                         c.Pts[k] = new PointF(x, y);
                     }
                 }
-                else { c.A = new PointF(L, T); c.B = new PointF(R, B); }   // box / blur: Bounds sorts the corners
+                else if (c.Kind == "image" && h.Length == 2)
+                {
+                    // pictures keep their proportions when a corner is dragged; the opposite corner stays put
+                    float ax = h.Contains("w") ? r0.Right : r0.Left, ay = h.Contains("n") ? r0.Bottom : r0.Top;
+                    float fw = Math.Abs((h.Contains("w") ? L : R) - ax) / Math.Max(1f, r0.Width);
+                    float fh = Math.Abs((h.Contains("n") ? T : B) - ay) / Math.Max(1f, r0.Height);
+                    float f = Math.Max(Math.Max(fw, fh), 8f / s / Math.Max(1f, Math.Min(r0.Width, r0.Height)));
+                    float w = r0.Width * f, hh = r0.Height * f;
+                    c.A = new PointF(h.Contains("w") ? ax - w : ax, h.Contains("n") ? ay - hh : ay);
+                    c.B = new PointF(c.A.X + w, c.A.Y + hh);
+                }
+                else { c.A = new PointF(L, T); c.B = new PointF(R, B); }   // box / blur / picture edges: Bounds sorts the corners
             }
             shapes[handleIdx] = c;
             Invalidate();
@@ -1546,14 +1567,16 @@ namespace Sozin
         int SelShape()
         {
             if (tb != null) return -1;   // typing: the settings go to the typing box
-            return sel >= 0 && sel < shapes.Count && shapes[sel].Kind == tool ? sel : -1;
+            if (sel < 0 || sel >= shapes.Count) return -1;
+            string k = shapes[sel].Kind;
+            return k == tool || (k == "image" && tool != "crop" && tool != "extract") ? sel : -1;   // pasted pictures can be picked in any drawing tab
         }
 
         // Change the selected mark (one undo step; a slider drag or colour pick counts as one change)
         void ApplySel(Action<Shape> change)
         {
             int i = SelShape();
-            if (i < 0) return;
+            if (i < 0 || shapes[i].Kind == "image") return;   // colours, sizes and styles don't apply to a pasted picture
             if (!selLive) Push(Snapshot());
             shapes = new List<Shape>(shapes);
             Shape c = shapes[i].Copy();
@@ -1566,6 +1589,7 @@ namespace Sozin
         // Show the selected mark's own settings in the tab
         void SyncFrom(Shape sh)
         {
+            if (sh.Kind == "image") { Invalidate(); return; }
             if (colors.ContainsKey(sh.Kind)) colors[sh.Kind] = sh.Color;
             if (sh.Kind == "text")
             {
@@ -1587,7 +1611,56 @@ namespace Sozin
             if (i < 0) { Invalidate(); return; }
             if (shapes[i].Kind == "arrow") selArrow = i;
             SyncFrom(shapes[i]);
-            if (!quiet) Flash("Selected — any setting you change updates it  ·  Delete removes it  ·  Esc deselects");
+            if (!quiet) Flash(shapes[i].Kind == "image" ? "Picture selected — drag to move, corners resize  ·  Delete removes it  ·  Esc deselects"
+                                                  : "Selected — any setting you change updates it  ·  Delete removes it  ·  Esc deselects");
+        }
+
+        // The top-most pasted picture under the cursor
+        int ImageAt(PointF ip)
+        {
+            for (int i = shapes.Count - 1; i >= 0; i--)
+                if (shapes[i].Kind == "image" && shapes[i].Bounds.Contains(ip)) return i;
+            return -1;
+        }
+
+        // ---------------- paste a copied image (Ctrl+V) ----------------
+        void PasteFromClipboard()
+        {
+            CommitText();
+            Bitmap pic = ClipImage.Get();
+            if (pic == null) { Flash("Nothing to paste — copy an image first (in Chrome: right-click › Copy image)"); return; }
+            string choice;
+            using (PastePrompt pp = new PastePrompt(pic))
+            {
+                pp.StartPosition = FormStartPosition.Manual;
+                pp.Location = new Point(Left + (Width - pp.Width) / 2, Top + (Height - pp.Height) / 2);
+                pp.ShowDialog(this);
+                choice = pp.Choice;
+            }
+            if (choice == "add") AddPicture(pic);
+            else if (choice == "open") { if (!LoadPicture(pic, null, "Pasted image")) pic.Dispose(); }
+            else pic.Dispose();
+        }
+
+        // A: the picture goes on top of the screenshot, centred in view, no bigger than ~60% of the visible area
+        void AddPicture(Bitmap pic)
+        {
+            RectangleF view = RectangleF.Intersect(new RectangleF(ToImg(canvas.Location), new SizeF(canvas.Width / s, canvas.Height / s)), new RectangleF(crop.X, crop.Y, crop.Width, crop.Height));
+            if (view.Width < 4 || view.Height < 4) view = new RectangleF(crop.X, crop.Y, crop.Width, crop.Height);
+            float f = Math.Min(1f / fitS, Math.Min(view.Width * 0.6f / pic.Width, view.Height * 0.6f / pic.Height));   // never bigger than it looks at 100%
+            float w = pic.Width * f, h = pic.Height * f;
+            Shape sh = new Shape();
+            sh.Kind = "image";
+            sh.Img = pic;
+            sh.A = new PointF(view.X + (view.Width - w) / 2, view.Y + (view.Height - h) / 2);
+            sh.B = new PointF(sh.A.X + w, sh.A.Y + h);
+            Push(Snapshot());
+            shapes = new List<Shape>(shapes);
+            shapes.Add(sh);
+            sel = shapes.Count - 1;
+            if (tool == "crop" || tool == "extract") { tool = "box"; Relayout(); }   // a tab where it can be moved and resized
+            Flash("Pasted — drag to move, drag the corners to resize, Delete removes it");
+            Invalidate();
         }
 
         // The mark of this kind under the cursor (top-most first)
@@ -1809,6 +1882,7 @@ namespace Sozin
                 if ((d.Kind == "pen" || d.Kind == "hl") && IsTap(d))
                 {
                     int hit = MarkAt(d.Kind, d.Pts[0]);             // a tap on a stroke selects it instead of leaving a dot
+                    if (hit < 0) hit = ImageAt(d.Pts[0]);           // …or a pasted picture
                     if (hit >= 0) { keep = false; Select(hit, false); }
                 }
                 if (keep)
@@ -1820,6 +1894,7 @@ namespace Sozin
                 else if (d.Kind == "arrow" || d.Kind == "box" || d.Kind == "blur")
                 {
                     int hit = MarkAt(d.Kind, d.A);                  // a click (no drag) on a mark selects it
+                    if (hit < 0) hit = ImageAt(d.A);                // …or a pasted picture
                     Select(hit, hit < 0);
                 }
                 Invalidate();
@@ -1890,6 +1965,7 @@ namespace Sozin
         {
             switch (sh.Kind)
             {
+                case "image": return sh.Bounds.Contains(p);
                 case "pen":
                 case "hl":
                     for (int i = 0; i < sh.Pts.Count; i++)
@@ -2172,6 +2248,16 @@ namespace Sozin
         {
             switch (sh.Kind)
             {
+                case "image":
+                    {
+                        if (sh.Img == null) break;
+                        RectangleF r = sh.Bounds;
+                        InterpolationMode im = g.InterpolationMode;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(sh.Img, r);
+                        g.InterpolationMode = im;
+                        break;
+                    }
                 case "pen":
                 case "hl":
                     {
