@@ -64,6 +64,8 @@ This works like the Text Actions feature in the Windows Snipping Tool.
 
 **Ctrl+A** selects everything again, and **Esc** closes.
 
+**How it reads everything:** the area is read several ways with Windows' built-in OCR and the results are combined — at two sizes (small UI text is enlarged, big headings read better smaller); as captured, high-contrast and high-contrast reversed (light text on dark); and with *local contrast* both ways round, so text on coloured buttons, bars and panels stands out from its own surroundings. Big areas are cut into overlapping tiles. Where the passes read a word differently, the reading most of them agree on wins. Reading a whole screen can take a few seconds.
+
 ### Snipping areas
 
 Whichever area is chosen, the snip screen highlights its target under the mouse the moment it opens, ready to click. It never picks up the Snippet Tool's own windows.

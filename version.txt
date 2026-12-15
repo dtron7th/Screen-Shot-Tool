@@ -1,4 +1,3 @@
-1.0.8
-Pasted pictures can be rotated: drag the round handle above the picture (hold Shift for 15 degree steps)
-Paste a copied image (Ctrl+V): add it on top of the screenshot, or open it as the picture to edit
-Ctrl+V on the capture ribbon opens a copied image in the editor
+1.0.9
+Text extractor reads much more of the text: two sizes, local contrast for text on coloured buttons and panels, big snips read in tiles, and the passes vote on each word
+Pasted pictures can be rotated
