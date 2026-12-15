@@ -1,6 +1,6 @@
 # Sozin Snippet Tool (C# desktop app)
 
-A Print Screen capture app for Windows, in the Sozin UI look shared by all the Sozin apps (glass panels, Geist type, indigo highlights).
+A Print Screen capture app for Windows, in the Sozin UI look shared by all the Sozin apps (see-through glass, Geist type, indigo highlights).
 
 ## First run
 
@@ -169,7 +169,9 @@ Edit the files in `Source\`, then double-click `Source\build.bat`. Keep to C# 5 
 | `Program.cs` | Entry point, single instance, `--tray` start |
 | `App.cs` | Tray icon, Print Screen hook, capture flow, settings menu |
 | `CapturePanel.cs` | The Capture panel |
-| `SozinUI.cs`, `Fonts/` | The shared Sozin look: colours, fonts, backdrops, glass |
+| `LiveGlass.cs` | The see-through glass: blurs and tints whatever is behind each window |
+| `WindowBar.cs` | The top bar: Minimize, Maximize, Close, dragging, resizing and snapping |
+| `SozinUI.cs`, `Fonts/` | The shared Sozin look: colours, fonts, glass panels |
 | `Overlay.cs` | Snipping overlay: rectangle, window, UI element, full screen, color magnifier, text extractor |
 | `SpellCheck.cs` | Windows spell checker and the spell-checked typing box |
 | `TextPick.cs` | Word highlighting and selection shared by both text extractors |

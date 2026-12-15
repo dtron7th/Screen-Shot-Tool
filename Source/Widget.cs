@@ -13,12 +13,12 @@ namespace Sozin
         public Hit(string id, Rectangle r, string tip) { Id = id; R = r; Tip = tip; }
     }
 
-    class WidgetForm : AnimForm, IBackdropHost
+    class WidgetForm : AnimForm
     {
-        readonly Backdrop back = new Backdrop("dusk");
-        public Backdrop Back { get { return back; } }
-        protected override void OnPaintBackground(PaintEventArgs e) { back.Paint(e.Graphics, 0, 0, e.ClipRectangle, ClientSize); }
-        protected override void Dispose(bool disposing) { if (disposing) back.Dispose(); base.Dispose(disposing); }
+        protected readonly LiveGlass glass;
+        protected override void BeforeShow() { glass.BeforeShow(); }
+        protected override void OnPaintBackground(PaintEventArgs e) { glass.Paint(e.Graphics, e.ClipRectangle); }
+        protected override void Dispose(bool disposing) { if (disposing) glass.Dispose(); base.Dispose(disposing); }
 
         protected readonly int HeaderH = Theme.D(46);
         protected string Title = "", TitleIcon = "camera";
@@ -32,7 +32,7 @@ namespace Sozin
 
         public WidgetForm()
         {
-            back.Veil = Color.FromArgb(105, 6, 8, 16);   // calmer behind text; the capture panel clears it
+            glass = new LiveGlass(this, 70);
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -65,6 +65,7 @@ namespace Sozin
             base.OnHandleCreated(e);
             Native.RoundCorners(Handle);
             Native.ExcludeFromCapture(Handle);
+            glass.Start(Handle);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -118,7 +119,7 @@ namespace Sozin
             {
                 Hit h = Find(id);
                 if (h == null) continue;
-                if (IsHover(id)) Theme.FillRound(g, h.R, Theme.D(4), IsDown(id) ? Theme.CirclePress : Theme.Hover, Color.Empty);
+                if (IsHover(id)) Theme.FillRound(g, h.R, Theme.D(8), id == "close" ? (IsDown(id) ? Sui.CoralLo : Sui.CoralFill) : IsDown(id) ? Theme.CirclePress : Theme.Hover, Color.Empty);
                 float s = Theme.D(20);
                 RectangleF r = new RectangleF(h.R.X + (h.R.Width - s) / 2f, h.R.Y + (h.R.Height - s) / 2f, s, s);
                 string icon = id == "pin" ? (Pinned ? "pin-on" : "pin") : "x";

@@ -523,6 +523,7 @@ namespace Sozin
                     if (err != null) { toast.Pop("Could not start recording", err, null, "record", null, 8000); ShowPanel(); return; }
                     if (!rec.Active) return;   // ffmpeg already quit; its Failed message explains why
                     if (!FillsAScreen(rec.Area)) recFrame.ShowAround(rec.Area);   // outline what's being recorded
+                    LiveGlass.Calm = true;   // the recorder needs the machine more than the glass does
                     panel.SetRecording(true);
                     ShowPanel();
                     string sub = mic && !rec.WithMic ? "No microphone found — recording the screen only" : "Stop or pause from the recording ribbon  ·  Tab hides or shows it";
@@ -677,6 +678,7 @@ namespace Sozin
         // Back to the normal ribbon, and take the outline away
         void EndRecordingUi()
         {
+            LiveGlass.Calm = false;
             recFrame.Hide();
             panel.SetRecording(false);
             RefreshPanel();
@@ -715,6 +717,7 @@ namespace Sozin
             opens.DropDown.Renderer = new DarkMenu();
             opens.DropDown.BackColor = Theme.Header;
             opens.DropDown.HandleCreated += delegate { Native.RoundCorners(opens.DropDown.Handle); Native.ExcludeFromCapture(opens.DropDown.Handle); };
+            GlassMenu.Attach(opens.DropDown);
             string cur = Store.Get("PrtScAction", "snip");
             foreach (string[] o in new[] { new[] { "panel", "The capture panel" }, new[] { "snip", "A snip (current snipping area)" }, new[] { "screenshot", "A whole-screen screenshot" } })
             {

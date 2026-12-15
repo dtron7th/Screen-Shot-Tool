@@ -20,7 +20,6 @@ namespace Sozin
         public CapturePanel(App app)
         {
             this.app = app;
-            Back.Veil = Color.Empty;
             Title = "Capture";
             TitleIcon = "camera";
             ShowPin = true;
@@ -422,7 +421,7 @@ namespace Sozin
         {
             int m = Theme.D(13);
             RectangleF r = RectangleF.FromLTRB(first.X - m, circleY - m, last.Right + m, circleY + Theme.D(Circ) + Theme.D(34));
-            Sui.Glass(g, r, Theme.D(14));
+            Theme.FillRound(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), Theme.D(14), Color.FromArgb(22, 255, 255, 255), Color.FromArgb(40, 255, 255, 255));
         }
 
         void CircleButton(Graphics g, Hit h, string icon, string caption, bool live)

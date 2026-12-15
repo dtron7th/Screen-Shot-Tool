@@ -123,6 +123,9 @@ namespace Sozin
     // ---------------- searchable font list (each name shown in its own font) ----------------
     sealed class FontPopup : AnimForm
     {
+        readonly LiveGlass glass;
+        protected override void BeforeShow() { glass.BeforeShow(); }
+        protected override void OnPaintBackground(PaintEventArgs e) { glass.Paint(e.Graphics, e.ClipRectangle); }
         public event Action<string> Picked;
         public event Action ImportClicked;
         readonly TextBox search = new TextBox();
@@ -141,6 +144,7 @@ namespace Sozin
             TopMost = true;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
+            glass = new LiveGlass(this, 110);
             BackColor = Theme.Header;
             KeyPreview = true;
             ClientSize = new Size(Theme.D(320), Theme.D(440));
@@ -223,7 +227,7 @@ namespace Sozin
             bool sel = (e.State & DrawItemState.Selected) != 0;
             Graphics g = e.Graphics;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using (SolidBrush b = new SolidBrush(sel ? Sui.SolidHi : Theme.Header)) g.FillRectangle(b, e.Bounds);
+            using (SolidBrush b = new SolidBrush(sel ? Sui.SolidHi : list.BackColor)) g.FillRectangle(b, e.Bounds);
             Rectangle r = new Rectangle(e.Bounds.X + Theme.D(12), e.Bounds.Y, e.Bounds.Width - Theme.D(24), e.Bounds.Height);
             bool imp = imported.Contains(name);
             if (imp)
@@ -259,8 +263,9 @@ namespace Sozin
             Theme.Hq(g);
             int pad = Theme.D(12);
             using (Pen p = new Pen(Theme.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+            glass.Match(list);
             Rectangle sr = new Rectangle(pad, pad, ClientSize.Width - pad * 2, Theme.D(40));
-            Theme.FillRound(g, sr, Theme.D(10), Sui.Well, Sui.LineHi);
+            Theme.FillRound(g, sr, Theme.D(10), glass.Match(search), Sui.LineHi);
             float s = Theme.D(18);
             using (Pen p = new Pen(Theme.Muted, 1.6f))
             {
@@ -286,6 +291,9 @@ namespace Sozin
     // ---------------- hex colour picker (saturation / brightness square, hue bar, #hex) ----------------
     sealed class ColorPopup : AnimForm
     {
+        readonly LiveGlass glass;
+        protected override void BeforeShow() { glass.BeforeShow(); }
+        protected override void OnPaintBackground(PaintEventArgs e) { glass.Paint(e.Graphics, e.ClipRectangle); }
         public event Action<Color> Changed;     // live, while dragging or typing
         public event Action<Color> Done;        // OK
         readonly Color original;
@@ -306,6 +314,7 @@ namespace Sozin
             TopMost = true;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
+            glass = new LiveGlass(this, 110);
             BackColor = Theme.Header;
             KeyPreview = true;
             ClientSize = new Size(Theme.D(300), Theme.D(330));
@@ -445,7 +454,7 @@ namespace Sozin
             // preview + hex field
             Theme.FillRound(g, prevR, Theme.D(8), Value, Color.FromArgb(80, 255, 255, 255));
             Rectangle hf = Rectangle.Inflate(hex.Bounds, Theme.D(10), Theme.D(7));
-            Theme.FillRound(g, hf, Theme.D(8), Sui.Well, Sui.LineHi);
+            Theme.FillRound(g, hf, Theme.D(8), glass.Match(hex), Sui.LineHi);
             // buttons
             Theme.FillRound(g, cancelR, Theme.D(9), hoverBtn == "cancel" ? Theme.CircleHover : Theme.Circle, Color.Empty);
             Theme.Text_(g, "Cancel", Theme.Ui(10f), Theme.Text, cancelR, StringAlignment.Center);
@@ -516,6 +525,9 @@ namespace Sozin
     // ---------------- arrow style dropdown: 20 styles in four labelled rows ----------------
     sealed class ArrowPopup : AnimForm
     {
+        readonly LiveGlass glass;
+        protected override void BeforeShow() { glass.BeforeShow(); }
+        protected override void OnPaintBackground(PaintEventArgs e) { glass.Paint(e.Graphics, e.ClipRectangle); }
         public event Action<string> Picked;
         readonly string current;
         readonly Color ink;
@@ -533,6 +545,7 @@ namespace Sozin
             TopMost = true;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
+            glass = new LiveGlass(this, 110);
             BackColor = Theme.Header;
             KeyPreview = true;
             SlideFrom = new Point(0, Theme.D(48));

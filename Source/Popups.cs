@@ -283,7 +283,7 @@ namespace Sozin
         {
             int pad = Theme.D(18);
             Rectangle area = Rectangle.Inflate(box.Bounds, Theme.D(10), Theme.D(8));
-            Theme.FillRound(g, area, Theme.D(10), Sui.Well, Sui.LineHi);
+            Theme.FillRound(g, area, Theme.D(10), glass.Match(box), Sui.LineHi);
             Hit copy = Find("copy");
             Theme.Text_(g, status, Theme.Ui(9f), status.StartsWith("Could not") ? Theme.Soft : Theme.Muted,
                 new RectangleF(pad, copy.R.Y, Find("again").R.X - pad - Theme.D(8), copy.R.Height), StringAlignment.Near);
@@ -314,19 +314,21 @@ namespace Sozin
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Theme.Header;
             Cursor = Cursors.Hand;
+            glass = new LiveGlass(this, 70);
             SlideFrom = new Point(Theme.D(150), 0);   // slides in from the right edge
             life.Tick += delegate { if (!hover) { life.Stop(); Hide(); } };
         }
 
-        readonly Backdrop back = new Backdrop("dusk");
-        protected override void OnPaintBackground(PaintEventArgs e) { back.Paint(e.Graphics, 0, 0, e.ClipRectangle, ClientSize); }
+        readonly LiveGlass glass;
+        protected override void BeforeShow() { glass.BeforeShow(); }
+        protected override void OnPaintBackground(PaintEventArgs e) { glass.Paint(e.Graphics, e.ClipRectangle); }
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
             get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x8 | 0x08000000; cp.ClassStyle |= 0x20000; return cp; }   // tool, topmost, no-activate, shadow
         }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); Native.ExcludeFromCapture(Handle); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle); Native.ExcludeFromCapture(Handle); glass.Start(Handle); }
 
         public void Pop(string title, string sub, Image thumb, string icon, Action click, int ms)
         {

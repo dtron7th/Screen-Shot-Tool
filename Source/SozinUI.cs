@@ -1,6 +1,6 @@
 // Sozin UI — the shared look of every Sozin desktop app.
 // This file is identical in every app's Source folder; the master copy lives in "Sozin Apps\Sozin UI".
-// It holds: colours, fonts, the painted backdrops, glass panels, the side navigation, scroll areas and gauges.
+// It holds: colours, fonts, glass panels, the side navigation, scroll areas and gauges.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -14,8 +14,8 @@ using System.Windows.Forms;
 
 namespace Sozin
 {
-    // A window that has a painted backdrop behind its glass
-    interface IBackdropHost { Backdrop Back { get; } }
+    // A window made of glass (see LiveGlass.cs)
+    interface IBackdropHost { LiveGlass Back { get; } }
 
     // A container that paints itself as glass; children paint it behind themselves so panels look see-through
     interface IGlass { void PaintGlass(Graphics g, RectangleF r); }
@@ -28,8 +28,8 @@ namespace Sozin
         public static readonly Color SolidHi = Color.FromArgb(28, 34, 58);
         public static readonly Color Well = Color.FromArgb(9, 12, 24);            // text fields
         public static readonly Color Text = Color.FromArgb(242, 245, 255);
-        public static readonly Color Muted = Color.FromArgb(163, 174, 204);
-        public static readonly Color Faint = Color.FromArgb(112, 123, 155);
+        public static readonly Color Muted = Color.FromArgb(184, 191, 212);
+        public static readonly Color Faint = Color.FromArgb(142, 150, 174);
         public static readonly Color Line = Color.FromArgb(26, 255, 255, 255);    // hairlines on glass
         public static readonly Color LineHi = Color.FromArgb(56, 255, 255, 255);
         public static readonly Color Lift = Color.FromArgb(20, 255, 255, 255);    // resting control on glass
@@ -51,6 +51,10 @@ namespace Sozin
         public static readonly Color CoralFill = Color.FromArgb(206, 48, 66);     // white text reads on this
 
         static int D(float v) { return Theme.D(v); }
+
+        // Overall size of an app's UI: 1 = as designed. Set before fonts load; Theme.Scale must include it.
+        public static float Zoom = 1f;
+        static float Pt(float pt) { return Zoom >= 1 || pt <= 7.25f ? pt : Math.Max(Math.Min(pt, 8f), pt * Zoom); }   // small text stays readable
 
         // ---------------- fonts (Geist + Geist Mono embedded; Segoe UI / Consolas if they can't load) ----------------
         static readonly PrivateFontCollection pfc = new PrivateFontCollection();
@@ -89,6 +93,7 @@ namespace Sozin
 
         static Font Get(string family, string fallback, float pt)
         {
+            pt = Pt(pt);
             string key = family + pt;
             Font f;
             if (fonts.TryGetValue(key, out f)) return f;
@@ -161,10 +166,10 @@ namespace Sozin
             RectangleF q = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
             using (GraphicsPath p = Round(q, radius))
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb((int)Math.Min(235, 150 * density), 9, 13, 28))) g.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb((int)Math.Min(235, 84 * density), 9, 11, 20))) g.FillPath(b, p);
                 RectangleF gr = new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2);
-                using (LinearGradientBrush b = new LinearGradientBrush(gr, Color.FromArgb(26, 196, 212, 255), Color.FromArgb(5, 196, 212, 255), LinearGradientMode.Vertical)) g.FillPath(b, p);
-                using (LinearGradientBrush b = new LinearGradientBrush(gr, Color.FromArgb(62, 214, 224, 255), Color.FromArgb(20, 214, 224, 255), LinearGradientMode.Vertical))
+                using (LinearGradientBrush b = new LinearGradientBrush(gr, Color.FromArgb(26, 255, 255, 255), Color.FromArgb(5, 255, 255, 255), LinearGradientMode.Vertical)) g.FillPath(b, p);
+                using (LinearGradientBrush b = new LinearGradientBrush(gr, Color.FromArgb(62, 255, 255, 255), Color.FromArgb(20, 255, 255, 255), LinearGradientMode.Vertical))
                 using (Pen pen = new Pen(b, 1f)) g.DrawPath(pen, p);
             }
         }
@@ -264,10 +269,12 @@ namespace Sozin
             while (p != null && !(p is Form)) { x += p.Left; y += p.Top; p = p.Parent; if (p != null && !(p is Form)) chain.Add(p); }
             IBackdropHost host = p as IBackdropHost;
             if (host == null) { using (SolidBrush b = new SolidBrush(Solid)) g.FillRectangle(b, clip); return; }
-            host.Back.Paint(g, -x, -y, clip, p.ClientSize);
+            host.Back.Paint(g, -x, -y, clip);
             GraphicsState st = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            IGlass top = p as IGlass;   // the window's own bars
+            if (top != null) top.PaintGlass(g, new RectangleF(-x, -y, p.ClientSize.Width, p.ClientSize.Height));
             for (int i = chain.Count - 1; i >= 0; i--)
             {
                 IGlass gl = chain[i] as IGlass;
@@ -277,6 +284,20 @@ namespace Sozin
                 gl.PaintGlass(g, new RectangleF(ax - x, ay - y, chain[i].Width, chain[i].Height));
             }
             g.Restore(st);
+        }
+
+        // A bar across the top of a window: a touch darker, with a hairline under it
+        public static void TopBar(Graphics g, RectangleF r)
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(58, 8, 10, 18))) g.FillRectangle(b, r);
+            using (Pen p = new Pen(Line)) g.DrawLine(p, r.X, r.Bottom - 0.5f, r.Right, r.Bottom - 0.5f);
+        }
+
+        // Typing boxes can't be see-through: their colour, taken from the glass of the window they are in
+        public static Color WellFor(Control box)
+        {
+            IBackdropHost h = box.FindForm() as IBackdropHost;
+            return h == null ? Well : h.Back.Match(box);
         }
 
         // ---------------- native window touches ----------------
@@ -295,162 +316,6 @@ namespace Sozin
             EventHandler go = delegate { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } };
             if (c.IsHandleCreated) go(c, EventArgs.Empty);
             c.HandleCreated += go;
-        }
-    }
-
-    // ---------------- backdrops ----------------
-    // One painting per app, all from the same light: soft glow on near-black.
-    //   orbit: rim-lit planets · halftone: blue bloom with printed dots · aurora: blurred sea-green light
-    //   dusk: out-of-focus evening sky · strata: navy with fine diagonal lines
-    class Backdrop : IDisposable
-    {
-        public readonly string Kind;
-        Bitmap bmp;
-
-        public Color Veil = Color.Empty;   // optional darkening laid over the picture
-
-        public Backdrop(string kind) { Kind = kind; }
-        public void Dispose() { if (bmp != null) { bmp.Dispose(); bmp = null; } }
-
-        public void Paint(Graphics g, int dx, int dy, Rectangle clip, Size form)
-        {
-            if (form.Width < 1 || form.Height < 1) return;
-            const int step = 160;   // repaint the picture only when the window has grown or shrunk a good bit
-            int w = (form.Width + step - 1) / step * step, h = (form.Height + step - 1) / step * step;
-            if (bmp == null || bmp.Width != w || bmp.Height != h) { if (bmp != null) bmp.Dispose(); bmp = Render(Kind, w, h); }
-            Rectangle src = new Rectangle(clip.X - dx, clip.Y - dy, clip.Width, clip.Height);
-            GraphicsState st = g.Save();
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(bmp, clip, src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel);
-            if (Veil.A > 0) using (SolidBrush b = new SolidBrush(Veil)) g.FillRectangle(b, clip);
-            g.Restore(st);
-        }
-
-        static float Gauss(float x, float y, float cx, float cy, float rx, float ry)
-        {
-            float a = (x - cx) / rx, b = (y - cy) / ry;
-            return (float)Math.Exp(-(a * a + b * b));
-        }
-        static void Add(float[] c, float k, float r, float g, float b) { c[0] += r * k; c[1] += g * k; c[2] += b * k; }
-
-        static void Orb(float[] c, float x, float y, float cx, float cy, float r, float lx, float ly, float power)
-        {
-            float dx = x - cx, dy = y - cy, d = (float)Math.Sqrt(dx * dx + dy * dy), e = d - r;
-            float dir = d > 0.0001f ? (dx * lx + dy * ly) / d : 0;        // rim is lit from one side
-            dir = Math.Max(0, 0.22f + 0.78f * dir); dir *= dir * power;
-            float edge = Math.Max(0, Math.Min(1, 0.5f - e / 0.006f));     // soft step across the rim, so it never looks jagged
-            if (edge > 0)
-            {
-                Add(c, edge * dir * (float)Math.Exp(Math.Min(0, e) / (r * 0.030f)), 108, 148, 245);
-                Add(c, edge * dir * (float)Math.Exp(Math.Min(0, e) / (r * 0.20f)), 18, 52, 190);
-            }
-            if (edge < 1) Add(c, (1 - edge) * dir * (float)Math.Exp(-Math.Max(0, e) / (r * 0.045f)), 14, 36, 120);
-        }
-
-        static void Shade(string kind, float u, float v, float a, float[] c)   // u 0..1, v 0..1, a = width/height
-        {
-            float x = u * a;
-            c[0] = 4; c[1] = 6; c[2] = 14;
-            switch (kind)
-            {
-                case "orbit":
-                    Add(c, 1 - v, 2, 4, 12);
-                    Orb(c, x, v, a * 0.60f, -0.22f, 0.62f, -0.5f, 0.86f, 0.62f);
-                    Orb(c, x, v, a * 0.00f, 0.62f, 0.36f, 0.95f, -0.30f, 0.95f);
-                    Orb(c, x, v, a * 0.86f, 1.16f, 0.42f, -0.55f, -0.83f, 0.80f);
-                    break;
-                case "halftone":
-                    Add(c, 1, 0, 4, 22);
-                    Add(c, Gauss(x, v, a * 0.46f, -0.08f, a * 0.36f, 0.50f), 12, 50, 122);
-                    Add(c, Gauss(x, v, a * 0.28f, 0.10f, a * 0.12f, 0.66f), 18, 48, 96);
-                    Add(c, Gauss(x, v, a * 0.95f, 1.02f, a * 0.42f, 0.50f), 7, 38, 118);
-                    Add(c, Gauss(x, v, 0, 1.0f, a * 0.30f, 0.5f), 3, 18, 66);
-                    break;
-                case "aurora":
-                    Add(c, 1, 1, 7, 13);
-                    Add(c, Gauss(x, v, -0.05f * a, 0.80f, a * 0.17f, 0.40f), 70, 150, 132);
-                    Add(c, Gauss(x, v, 0.04f * a, 0.55f, a * 0.30f, 0.60f), 5, 58, 66);
-                    Add(c, Gauss(x, v, a * 0.50f, -0.10f, a * 0.40f, 0.36f), 8, 58, 64);
-                    Add(c, Gauss(x, v, a * 0.80f, 0.24f, a * 0.22f, 0.20f), 24, 70, 70);
-                    Add(c, Gauss(x, v, a * 1.02f, 0.92f, a * 0.30f, 0.50f), 10, 62, 74);
-                    break;
-                case "dusk":
-                    Add(c, Gauss(x, v, a * 0.5f, 0.10f, a * 1.2f, 0.16f), 14, 24, 22);
-                    Add(c, Gauss(x, v + (u - 0.5f) * 0.10f, a * 0.62f, 0.36f, a * 0.9f, 0.16f), 48, 74, 104);
-                    Add(c, Gauss(x, v + (u - 0.5f) * 0.16f, a * 0.30f, 0.50f, a * 0.8f, 0.09f), 92, 58, 40);
-                    Add(c, Gauss(x, v, a * 1.02f, 0.78f, a * 0.26f, 0.30f), 120, 78, 30);
-                    Add(c, Gauss(x, v, a * 0.10f, 0.95f, a * 0.5f, 0.2f), 16, 18, 30);
-                    break;
-                default:   // strata
-                    Add(c, 1, 10, 16, 34);
-                    Add(c, Gauss(x, v, a * 0.2f, 0, a * 0.6f, 0.7f), 16, 30, 62);
-                    Add(c, Gauss(x, v, a * 0.9f, 1, a * 0.5f, 0.6f), 10, 24, 56);
-                    break;
-            }
-        }
-
-        static Bitmap Render(string kind, int w, int h)
-        {
-            // the light is soft, so compute it small and enlarge it; rims and dots need the finer grid
-            int q = kind == "orbit" ? 2 : 4, sw = Math.Max(2, w / q), sh = Math.Max(2, h / q);
-            Bitmap small = new Bitmap(sw, sh, PixelFormat.Format32bppRgb);
-            BitmapData bd = small.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            int[] row = new int[sw];
-            float[] c = new float[3];
-            Random rnd = new Random(7);
-            float a = w / (float)h;
-            for (int y = 0; y < sh; y++)
-            {
-                for (int x = 0; x < sw; x++)
-                {
-                    Shade(kind, (x + 0.5f) / sw, (y + 0.5f) / sh, a, c);
-                    float n = (float)rnd.NextDouble();   // dither: keeps the dark gradients from banding
-                    row[x] = (Clamp(c[0] + n) << 16) | (Clamp(c[1] + n) << 8) | Clamp(c[2] + n);
-                }
-                Marshal.Copy(row, 0, new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), sw);
-            }
-            small.UnlockBits(bd);
-
-            Bitmap big = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-            using (Graphics g = Graphics.FromImage(big))
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                using (ImageAttributes ia = new ImageAttributes())
-                {
-                    ia.SetWrapMode(WrapMode.TileFlipXY);
-                    g.DrawImage(small, new Rectangle(0, 0, w, h), 0, 0, sw, sh, GraphicsUnit.Pixel, ia);
-                }
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                if (kind == "halftone") Dots(g, w, h);
-                if (kind == "strata") Lines(g, w, h);
-            }
-            small.Dispose();
-            return big;
-        }
-
-        static int Clamp(float v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)v; }
-
-        static void Dots(Graphics g, int w, int h)
-        {
-            float pitch = Theme.D(11);
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(84, 78, 148, 255)))
-                for (float y = pitch / 2; y < h; y += pitch)
-                    for (float x = pitch / 2; x < w; x += pitch)
-                    {
-                        float u = x / w, v = y / h;
-                        float k = Math.Max(Gauss(u, v, 1.02f, 0.0f, 0.30f, 0.34f), Gauss(u, v, 0.98f, 1.04f, 0.34f, 0.26f));
-                        k = Math.Max(k, 0.8f * Gauss(u, v, 0.02f, 1.04f, 0.22f, 0.22f));
-                        float r = pitch * 0.40f * (k - 0.12f);
-                        if (r > 0.45f) g.FillEllipse(b, x - r, y - r, r * 2, r * 2);
-                    }
-        }
-
-        static void Lines(Graphics g, int w, int h)
-        {
-            using (Pen p = new Pen(Color.FromArgb(16, 130, 170, 255), Theme.D(5)))
-                for (int x = -h; x < w; x += Theme.D(26)) g.DrawLine(p, x, h, x + h, 0);
         }
     }
 
@@ -628,7 +493,7 @@ namespace Sozin
 
         public void PaintGlass(Graphics g, RectangleF r)
         {
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(128, 6, 9, 20))) g.FillRectangle(b, r);
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(72, 8, 10, 18))) g.FillRectangle(b, r);
             using (Pen p = new Pen(Sui.Line)) g.DrawLine(p, r.Right - 0.5f, r.Y, r.Right - 0.5f, r.Bottom);
         }
 

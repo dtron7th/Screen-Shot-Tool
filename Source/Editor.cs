@@ -87,14 +87,18 @@ namespace Sozin
         }
     }
 
-    sealed class Editor : AnimForm
+    sealed class Editor : AnimForm, IBackdropHost, IGlass
     {
         // ---- look (Android dark) ----
-        // the same evening backdrop as the capture panel, dimmed so it never competes with the picture being edited
-        readonly Backdrop back = new Backdrop("dusk");
+        // glass over whatever was on the screen when the editor opened, smokier than the small windows so the picture stands out
+        readonly LiveGlass glass;
+        public LiveGlass Back { get { return glass; } }
+        public void PaintGlass(Graphics g, RectangleF r) { Sui.TopBar(g, new RectangleF(r.X, r.Y, r.Width, TopH)); }
+        readonly WindowChrome chrome;
+        readonly WindowButtons winBtns;
         static readonly Color Bg = Sui.Ink;
         static readonly Color Bar = Sui.Solid;
-        static readonly Color BarGlass = Color.FromArgb(178, 9, 13, 28);
+        static readonly Color BarGlass = Color.FromArgb(86, 8, 11, 22);
         static readonly Color Chip = Sui.AccentSoft;       // selected pill
         static readonly Color[] Palette =
         {
@@ -182,13 +186,17 @@ namespace Sozin
             Text = "Edit — " + Theme.AppName;
             try { Icon = Program.AppIcon; } catch { }
             BackColor = Bg;
-            back.Veil = Color.FromArgb(150, 5, 7, 14);
+            FormBorderStyle = FormBorderStyle.None;   // the top bar is ours
+            glass = new LiveGlass(this, 128).Still();
+            chrome = new WindowChrome(this);
+            winBtns = new WindowButtons(this, false);
+            Controls.Add(winBtns);
             ForeColor = Theme.Text;
             DoubleBuffered = true;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.Manual;
-            MinimumSize = new Size(Theme.D(760), Theme.D(560));
+            MinimumSize = new Size(Theme.D(820), Theme.D(560));
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             int w = (int)(wa.Width * 0.82), h = (int)(wa.Height * 0.88);
             Bounds = new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + (wa.Height - h) / 2, w, h);
@@ -330,8 +338,16 @@ namespace Sozin
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try { int on = 1; Native.DwmSetWindowAttribute(Handle, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref on, 4); } catch { }
-            try { int c = 0x001C1713; Native.DwmSetWindowAttribute(Handle, 35 /*DWMWA_CAPTION_COLOR*/, ref c, 4); } catch { }
+            Native.RoundCorners(Handle);
+        }
+
+        protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; WindowChrome.Style(cp); return cp; } }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (chrome != null && chrome.Before(ref m)) return;
+            base.WndProc(ref m);
+            if (chrome != null) chrome.Hit(ref m, delegate(Point p) { if (p.Y >= TopH) return false; foreach (Hit h in hits) if (h.R.Contains(p)) return false; return true; });
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); BringUp(); }
@@ -519,15 +535,15 @@ namespace Sozin
 
             hits.Clear();
             int b = Theme.D(42), yy = (TopH - b) / 2;
-            hits.Add(new Hit("close", new Rectangle(Theme.D(10), yy, b, b), "Close (Esc)"));
-            int sw = Theme.D(104);
-            hits.Add(new Hit("save", new Rectangle(W - Theme.D(14) - sw, yy + Theme.D(2), sw, b - Theme.D(4)), "Save as… — choose where to save it (Ctrl+S). It is also copied to the clipboard."));
-            hits.Add(new Hit("open", new Rectangle(W - Theme.D(22) - sw - b, yy, b, b), "Open a screenshot from a file (Ctrl+O) — or drop a picture onto the editor"));
-            hits.Add(new Hit("copy", new Rectangle(W - Theme.D(26) - sw - b * 2, yy, b, b), "Copy to clipboard (Ctrl+C)"));
+            if (winBtns != null) winBtns.Location = new Point(W - Theme.D(12) - winBtns.Width, (TopH - winBtns.Height) / 2);
+            int sw = Theme.D(96), R = W - Theme.D(12) - (winBtns != null ? winBtns.Width : 0) - Theme.D(2);   // the picture buttons end here
+            hits.Add(new Hit("save", new Rectangle(R - Theme.D(14) - sw, yy + Theme.D(4), sw, b - Theme.D(8)), "Save as… — choose where to save it (Ctrl+S). It is also copied to the clipboard."));
+            hits.Add(new Hit("open", new Rectangle(R - Theme.D(22) - sw - b, yy, b, b), "Open a screenshot from a file (Ctrl+O) — or drop a picture onto the editor"));
+            hits.Add(new Hit("copy", new Rectangle(R - Theme.D(26) - sw - b * 2, yy, b, b), "Copy to clipboard (Ctrl+C)"));
             {
                 int zb = Theme.D(36), pw = Theme.D(74), ugap = Theme.D(12), sepW = Theme.D(25);
                 int total = b * 2 + ugap + sepW + zb * 3 + pw + Theme.D(4) * 3;
-                int x = W / 2 - total / 2;
+                int x = Math.Min(W / 2 - total / 2, R - Theme.D(26) - sw - b * 2 - Theme.D(16) - total);   // centred, unless the window is narrow
                 hits.Add(new Hit("undo", new Rectangle(x, yy, b, b), "Undo (Ctrl+Z)")); x += b + ugap;
                 hits.Add(new Hit("redo", new Rectangle(x, yy, b, b), "Redo (Ctrl+Y)")); x += b;
                 zoomSepX = x + sepW / 2; x += sepW;
@@ -1614,7 +1630,7 @@ namespace Sozin
             if (first == null || last == null) return;
             Theme.Hq(g);
             Rectangle panel = Rectangle.FromLTRB(first.R.X - Theme.D(7), first.R.Y - Theme.D(7), first.R.Right + Theme.D(7), last.R.Bottom + Theme.D(7));
-            Sui.Glass(g, panel, Theme.D(14), 1.15f);
+            Sui.Glass(g, panel, Theme.D(14));
             Hit f4 = Find("side:fliph");
             int sy = (Find("side:rot:360").R.Bottom + f4.R.Y) / 2;
             using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, panel.X + Theme.D(12), sy, panel.Right - Theme.D(12), sy);
@@ -2462,7 +2478,8 @@ namespace Sozin
         {
             Graphics g = e.Graphics;
             int W = ClientSize.Width, H = ClientSize.Height;
-            back.Paint(g, 0, 0, new Rectangle(0, 0, W, H), ClientSize);
+            glass.Paint(g, new Rectangle(0, 0, W, H));
+            PaintGlass(g, new RectangleF(0, 0, W, H));
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             RectangleF ir = new RectangleF(o.X, o.Y, img.Width * s, img.Height * s);
@@ -2564,7 +2581,13 @@ namespace Sozin
 
         void PaintTop(Graphics g, int W)
         {
-            IconButton(g, "close", "x", true);
+            float ms = Theme.D(30);
+            SideNav.Mark(g, new RectangleF(Theme.D(14), (TopH - ms) / 2f, ms, ms), "logo");
+            if (Find("undo").R.X > Theme.D(170))
+            {
+                Sui.Draw(g, "Snippet Tool", Sui.Semi(10.5f), Theme.Text, new RectangleF(Theme.D(54), TopH / 2f - Theme.D(18), Theme.D(110), Theme.D(20)));
+                Sui.Caption(g, "Sozin - X", Theme.Faint, new RectangleF(Theme.D(54), TopH / 2f + Theme.D(1), Theme.D(110), Theme.D(16)));
+            }
             IconButton(g, "undo", "undo", undo.Count > 0);
             IconButton(g, "redo", "redo", redo.Count > 0);
             {
@@ -2630,7 +2653,7 @@ namespace Sozin
             if (!colorPanel.IsEmpty)
             {
                 Theme.Hq(g);
-                Sui.Glass(g, colorPanel, Theme.D(14), 1.15f);
+                Sui.Glass(g, colorPanel, Theme.D(14));
                 if (colorSepY > 0) using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, colorPanel.X + Theme.D(12), colorSepY, colorPanel.Right - Theme.D(12), colorSepY);
             }
             using (Pen p = new Pen(Theme.Line)) { g.DrawLine(p, 0, optTop, W, optTop); g.DrawLine(p, 0, H - ToolH, W, H - ToolH); }

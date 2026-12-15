@@ -346,6 +346,7 @@ namespace Sozin
             m.ImageScalingSize = new Size(Theme.D(18), Theme.D(18));
             m.Padding = new Padding(Theme.D(2), Theme.D(4), Theme.D(2), Theme.D(4));
             m.HandleCreated += delegate { Native.RoundCorners(m.Handle); Native.ExcludeFromCapture(m.Handle); };
+            GlassMenu.Attach(m);
             return m;
         }
 
@@ -359,6 +360,11 @@ namespace Sozin
             m.Items.Add(it);
             return it;
         }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { if (!GlassMenu.Paint(e)) base.OnRenderToolStripBackground(e); }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { if (!GlassMenu.Has(e.ToolStrip)) base.OnRenderImageMargin(e); }
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) { GlassMenu.Highlight(e); }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { GlassMenu.Separator(e); }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {

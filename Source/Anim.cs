@@ -59,8 +59,12 @@ namespace Sozin
         // Click-through windows (the snip overlay) set their own layered alpha instead of Opacity
         protected virtual void ApplyAlpha(double a) { Opacity = Math.Max(0, Math.Min(1, a)); }
 
+        // Last chance to look at the screen without this window on it
+        protected virtual void BeforeShow() { }
+
         protected override void SetVisibleCore(bool value)
         {
+            if (value && !Visible && !outgoing) { if (!IsHandleCreated) CreateHandle(); BeforeShow(); }
             if (value && outgoing) { CancelOut(); base.SetVisibleCore(true); return; }
             if (value && !Visible && AnimateIn && Anim.Enabled)
             {
