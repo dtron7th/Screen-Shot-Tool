@@ -37,7 +37,7 @@ namespace Sozin
             float ks = Theme.D(44);
             Theme.FillRound(g, new RectangleF(pad, y, Theme.D(64), Theme.D(64)), Theme.D(12), Theme.Circle, Color.Empty);
             Theme.Icon(g, "keyboard", new RectangleF(pad + Theme.D(10), y + Theme.D(10), ks, ks), Theme.Text, 1.4f);
-            using (SolidBrush o = new SolidBrush(Theme.Accent)) g.FillEllipse(o, pad + Theme.D(50), y + Theme.D(48), Theme.D(12), Theme.D(12));
+            using (SolidBrush o = new SolidBrush(Sui.Spark)) g.FillEllipse(o, pad + Theme.D(50), y + Theme.D(48), Theme.D(12), Theme.D(12));
             int tx = pad + Theme.D(84), tw = ClientSize.Width - tx - pad;
             using (SolidBrush b = new SolidBrush(Theme.Text))
                 g.DrawString("Replace the Windows screen capture tool?", Theme.UiSemi(13f), b, new RectangleF(tx, y - Theme.D(2), tw, Theme.D(60)));
@@ -179,8 +179,8 @@ namespace Sozin
             for (int i = 0; i < 3; i++)
             {
                 int y = rowY0 + i * rowH;
-                Theme.Text_(g, names[i], Theme.Ui(8.5f), Theme.Faint, new RectangleF(rowX, y, Theme.D(40), rowH), StringAlignment.Near);
-                Theme.Text_(g, vals[i], i == 0 ? Theme.UiSemi(11f) : Theme.Ui(10f), Theme.Text, new RectangleF(rowX + Theme.D(38), y, Theme.D(150), rowH), StringAlignment.Near);
+                Theme.Text_(g, names[i], Theme.Mono(8f), Theme.Muted, new RectangleF(rowX, y, Theme.D(40), rowH), StringAlignment.Near);
+                Theme.Text_(g, vals[i], i == 0 ? Theme.Mono(10.5f) : Theme.Mono(9f), Theme.Text, new RectangleF(rowX + Theme.D(38), y, Theme.D(150), rowH), StringAlignment.Near);
                 Hit h = Find(ids[i]);
                 if (IsHover(ids[i])) Theme.FillRound(g, h.R, Theme.D(4), Theme.Hover, Color.Empty);
                 float s = Theme.D(16);
@@ -188,7 +188,7 @@ namespace Sozin
                 Theme.Icon(g, done ? "check" : "copy", new RectangleF(h.R.X + (h.R.Width - s) / 2f, h.R.Y + (h.R.Height - s) / 2f, s, s), done ? Theme.Accent : Theme.Muted, done ? 2f : 1.6f);
             }
             int sy = rowY0 + Theme.D(96) + Theme.D(10);
-            Theme.Text_(g, recent.Count > 0 ? "Recent" : "", Theme.Ui(8.5f), Theme.Faint, new RectangleF(pad, sy, Theme.D(120), Theme.D(16)), StringAlignment.Near);
+            Theme.Text_(g, recent.Count > 0 ? "Recent" : "", Theme.Ui(8.5f), Theme.Muted, new RectangleF(pad, sy, Theme.D(120), Theme.D(16)), StringAlignment.Near);
             for (int i = 0; i < recent.Count; i++)
             {
                 Hit h = Find("recent" + i);
@@ -218,9 +218,9 @@ namespace Sozin
             box.Multiline = true;
             box.ScrollBars = RichTextBoxScrollBars.Vertical;
             box.BorderStyle = BorderStyle.None;
-            box.BackColor = Theme.Header;
+            box.BackColor = Sui.Well;
             box.ForeColor = Theme.Text;
-            box.Font = Theme.Ui(10.5f);
+            box.Font = Theme.Box(10.5f);
             box.WordWrap = true;
             box.TextChanged += delegate { if (justCopied) { justCopied = false; status = "Edited — press Copy to copy your changes"; Invalidate(); } };
             Controls.Add(box);
@@ -283,9 +283,9 @@ namespace Sozin
         {
             int pad = Theme.D(18);
             Rectangle area = Rectangle.Inflate(box.Bounds, Theme.D(10), Theme.D(8));
-            Theme.FillRound(g, area, Theme.D(8), Theme.Header, Theme.Line);
+            Theme.FillRound(g, area, Theme.D(10), Sui.Well, Sui.LineHi);
             Hit copy = Find("copy");
-            Theme.Text_(g, status, Theme.Ui(9f), status.StartsWith("Could not") ? Color.FromArgb(255, 120, 120) : Theme.Muted,
+            Theme.Text_(g, status, Theme.Ui(9f), status.StartsWith("Could not") ? Theme.Soft : Theme.Muted,
                 new RectangleF(pad, copy.R.Y, Find("again").R.X - pad - Theme.D(8), copy.R.Height), StringAlignment.Near);
             PaintButton(g, Find("again"), "textscan", "Again", false);
             PaintButton(g, copy, "copy", "Copy", true);
@@ -317,6 +317,9 @@ namespace Sozin
             SlideFrom = new Point(Theme.D(150), 0);   // slides in from the right edge
             life.Tick += delegate { if (!hover) { life.Stop(); Hide(); } };
         }
+
+        readonly Backdrop back = new Backdrop("dusk");
+        protected override void OnPaintBackground(PaintEventArgs e) { back.Paint(e.Graphics, 0, 0, e.ClipRectangle, ClientSize); }
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
@@ -381,7 +384,7 @@ namespace Sozin
         {
             Graphics g = e.Graphics;
             Theme.Hq(g);
-            if (hover) using (SolidBrush b = new SolidBrush(Color.FromArgb(38, 38, 38))) g.FillRectangle(b, ClientRectangle);
+            if (hover) using (SolidBrush b = new SolidBrush(Theme.Hover)) g.FillRectangle(b, ClientRectangle);
             using (Pen p = new Pen(Theme.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
             int pad = Theme.D(14), x = pad;
             if (thumb != null)
@@ -405,12 +408,12 @@ namespace Sozin
             float mid = edit != null ? Theme.D(40) : Height / 2f;
             if (edit != null)
             {
-                Color ef = hoverBtn == "edit" ? Color.FromArgb(255, 170, 40) : Theme.Accent;
-                Theme.FillRound(g, editR, editR.Height / 2f, ef, Color.Empty);
+                Color ef = hoverBtn == "edit" ? Theme.AccentHover : Theme.AccentFill;
+                Theme.FillRound(g, editR, Theme.D(9), ef, Color.Empty);
                 float es = Theme.D(16);
-                Theme.Icon(g, "pen", new RectangleF(editR.X + Theme.D(16), editR.Y + (editR.Height - es) / 2f, es, es), Color.Black, 1.8f);
-                Theme.Text_(g, "Edit", Theme.UiSemi(10f), Color.Black, new RectangleF(editR.X + Theme.D(36), editR.Y, editR.Width - Theme.D(40), editR.Height), StringAlignment.Near);
-                Theme.FillRound(g, closeR, closeR.Height / 2f, hoverBtn == "close" ? Theme.CircleHover : Theme.Circle, Color.Empty);
+                Theme.Icon(g, "pen", new RectangleF(editR.X + Theme.D(16), editR.Y + (editR.Height - es) / 2f, es, es), Color.White, 1.8f);
+                Theme.Text_(g, "Edit", Theme.UiSemi(10f), Color.White, new RectangleF(editR.X + Theme.D(36), editR.Y, editR.Width - Theme.D(40), editR.Height), StringAlignment.Near);
+                Theme.FillRound(g, closeR, Theme.D(9), hoverBtn == "close" ? Theme.CircleHover : Theme.Circle, Color.Empty);
                 Theme.Text_(g, "Close", Theme.Ui(10f), Theme.Text, closeR, StringAlignment.Center);
             }
             Theme.Text_(g, title, Theme.UiSemi(10.5f), Theme.Text, new RectangleF(x, mid - Theme.D(22), Width - x - pad, Theme.D(22)), StringAlignment.Near);
@@ -455,7 +458,7 @@ namespace Sozin
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Color c = paused ? Theme.Accent : Theme.Rec;
+            Color c = paused ? Theme.Paused : Theme.Rec;
             using (SolidBrush b = new SolidBrush(c))
             {
                 e.Graphics.FillRectangle(b, 0, 0, Width, B);

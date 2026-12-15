@@ -152,9 +152,9 @@ namespace Sozin
 
             int pad = Theme.D(12);
             search.BorderStyle = BorderStyle.None;
-            search.BackColor = Theme.Circle;
+            search.BackColor = Sui.Well;
             search.ForeColor = Theme.Text;
-            search.Font = Theme.Ui(10.5f);
+            search.Font = Theme.Box(10.5f);
             search.Bounds = new Rectangle(pad + Theme.D(34), pad + Theme.D(9), ClientSize.Width - pad * 2 - Theme.D(44), Theme.D(22));
             search.TextChanged += delegate { Filter(); };
             search.KeyDown += delegate(object s, KeyEventArgs e)
@@ -223,12 +223,12 @@ namespace Sozin
             bool sel = (e.State & DrawItemState.Selected) != 0;
             Graphics g = e.Graphics;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using (SolidBrush b = new SolidBrush(sel ? Theme.CircleHover : Theme.Header)) g.FillRectangle(b, e.Bounds);
+            using (SolidBrush b = new SolidBrush(sel ? Sui.SolidHi : Theme.Header)) g.FillRectangle(b, e.Bounds);
             Rectangle r = new Rectangle(e.Bounds.X + Theme.D(12), e.Bounds.Y, e.Bounds.Width - Theme.D(24), e.Bounds.Height);
             bool imp = imported.Contains(name);
             if (imp)
             {
-                Size ts = TextRenderer.MeasureText("Imported", Theme.Ui(7.5f));
+                Size ts = Theme.TextSize("Imported", Theme.Ui(7.5f));
                 Theme.Text_(g, "Imported", Theme.Ui(7.5f), Theme.Accent, new RectangleF(r.Right - ts.Width, r.Y, ts.Width, r.Height), StringAlignment.Far);
                 r.Width -= ts.Width + Theme.D(6);
             }
@@ -260,20 +260,20 @@ namespace Sozin
             int pad = Theme.D(12);
             using (Pen p = new Pen(Theme.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
             Rectangle sr = new Rectangle(pad, pad, ClientSize.Width - pad * 2, Theme.D(40));
-            Theme.FillRound(g, sr, sr.Height / 2f, Theme.Circle, Color.Empty);
+            Theme.FillRound(g, sr, Theme.D(10), Sui.Well, Sui.LineHi);
             float s = Theme.D(18);
             using (Pen p = new Pen(Theme.Muted, 1.6f))
             {
                 g.DrawEllipse(p, sr.X + Theme.D(14), sr.Y + Theme.D(11), Theme.D(12), Theme.D(12));
                 g.DrawLine(p, sr.X + Theme.D(24), sr.Y + Theme.D(21), sr.X + Theme.D(29), sr.Y + Theme.D(26));
             }
-            Theme.FillRound(g, importR, importR.Height / 2f, hoverImport ? Color.FromArgb(255, 170, 40) : Theme.Accent, Color.Empty);
+            Theme.FillRound(g, importR, Theme.D(9), hoverImport ? Theme.AccentHover : Theme.AccentFill, Color.Empty);
             float ic = Theme.D(18);
             string label = "Import font…";
-            Size ts = TextRenderer.MeasureText(label, Theme.UiSemi(10f));
+            Size ts = Theme.TextSize(label, Theme.UiSemi(10f));
             float x = importR.X + (importR.Width - ic - Theme.D(8) - ts.Width) / 2f;
-            Theme.Icon(g, "folder", new RectangleF(x, importR.Y + (importR.Height - ic) / 2f, ic, ic), Color.Black, 1.8f);
-            Theme.Text_(g, label, Theme.UiSemi(10f), Color.Black, new RectangleF(x + ic + Theme.D(8), importR.Y, ts.Width + Theme.D(4), importR.Height), StringAlignment.Near);
+            Theme.Icon(g, "folder", new RectangleF(x, importR.Y + (importR.Height - ic) / 2f, ic, ic), Color.White, 1.8f);
+            Theme.Text_(g, label, Theme.UiSemi(10f), Color.White, new RectangleF(x + ic + Theme.D(8), importR.Y, ts.Width + Theme.D(4), importR.Height), StringAlignment.Near);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -317,9 +317,9 @@ namespace Sozin
             hueR = new Rectangle(pad, svR.Bottom + Theme.D(14), w, Theme.D(16));
             prevR = new Rectangle(pad, hueR.Bottom + Theme.D(16), Theme.D(44), Theme.D(36));
             hex.BorderStyle = BorderStyle.None;
-            hex.BackColor = Theme.Circle;
+            hex.BackColor = Sui.Well;
             hex.ForeColor = Theme.Text;
-            hex.Font = Theme.Mono(12f);
+            hex.Font = Theme.BoxMono;
             hex.MaxLength = 9;
             hex.CharacterCasing = CharacterCasing.Upper;
             hex.Bounds = new Rectangle(prevR.Right + Theme.D(22), prevR.Y + Theme.D(8), w - prevR.Width - Theme.D(36), Theme.D(22));
@@ -445,12 +445,12 @@ namespace Sozin
             // preview + hex field
             Theme.FillRound(g, prevR, Theme.D(8), Value, Color.FromArgb(80, 255, 255, 255));
             Rectangle hf = Rectangle.Inflate(hex.Bounds, Theme.D(10), Theme.D(7));
-            Theme.FillRound(g, hf, Theme.D(8), Theme.Circle, Color.Empty);
+            Theme.FillRound(g, hf, Theme.D(8), Sui.Well, Sui.LineHi);
             // buttons
-            Theme.FillRound(g, cancelR, cancelR.Height / 2f, hoverBtn == "cancel" ? Theme.CircleHover : Theme.Circle, Color.Empty);
+            Theme.FillRound(g, cancelR, Theme.D(9), hoverBtn == "cancel" ? Theme.CircleHover : Theme.Circle, Color.Empty);
             Theme.Text_(g, "Cancel", Theme.Ui(10f), Theme.Text, cancelR, StringAlignment.Center);
-            Theme.FillRound(g, okR, okR.Height / 2f, hoverBtn == "ok" ? Color.FromArgb(255, 170, 40) : Theme.Accent, Color.Empty);
-            Theme.Text_(g, "OK", Theme.UiSemi(10f), Color.Black, okR, StringAlignment.Center);
+            Theme.FillRound(g, okR, Theme.D(9), hoverBtn == "ok" ? Theme.AccentHover : Theme.AccentFill, Color.Empty);
+            Theme.Text_(g, "OK", Theme.UiSemi(10f), Color.White, okR, StringAlignment.Center);
         }
 
         static Bitmap MakeSv(Size sz, double h)
@@ -589,7 +589,7 @@ namespace Sozin
             foreach (KeyValuePair<string, Rectangle> t in tiles)
             {
                 bool sel = t.Key == current, hov = t.Key == hover;
-                Theme.FillRound(g, t.Value, Theme.D(8), sel ? Color.FromArgb(78, 54, 20) : hov ? Theme.CircleHover : Theme.Circle, sel ? Theme.Accent : Color.Empty);
+                Theme.FillRound(g, t.Value, Theme.D(8), sel ? Sui.AccentSoft : hov ? Theme.CircleHover : Theme.Circle, sel ? Theme.Accent : Color.Empty);
                 Preview(g, t.Key, t.Value, sel ? Theme.Accent : ink);
             }
             string name = ArrowArt.Get(hover ?? current).Name;

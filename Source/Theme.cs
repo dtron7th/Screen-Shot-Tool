@@ -1,4 +1,4 @@
-// Sozin - X · Snippet Tool — theme: Game Bar–style dark widget colours, Segoe UI type, vector icons, dark menus
+// Sozin - X · Snippet Tool — theme: names for the shared Sozin UI colours and fonts, vector icons, dark menus
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -12,43 +12,51 @@ namespace Sozin
     {
         public const string AppName = "Sozin Snippet Tool";
 
-        // ---- colours (sampled from the Xbox Game Bar capture widget) ----
-        public static readonly Color Header = Color.FromArgb(31, 31, 31);
-        public static readonly Color Body = Color.FromArgb(39, 39, 39);
-        public static readonly Color Line = Color.FromArgb(58, 58, 58);
-        public static readonly Color Circle = Color.FromArgb(61, 61, 61);
-        public static readonly Color CircleHover = Color.FromArgb(76, 76, 76);
-        public static readonly Color CirclePress = Color.FromArgb(52, 52, 52);
-        public static readonly Color CircleOff = Color.FromArgb(48, 48, 48);
-        public static readonly Color Text = Color.White;
-        public static readonly Color Muted = Color.FromArgb(170, 170, 170);
-        public static readonly Color Faint = Color.FromArgb(110, 110, 110);
-        public static readonly Color Accent = Color.FromArgb(255, 153, 0);      // Sozin orange
-        public static readonly Color Rec = Color.FromArgb(232, 17, 35);
-        public static readonly Color Hover = Color.FromArgb(52, 52, 52);
+        // ---- colours (the shared Sozin UI, see SozinUI.cs) ----
+        public static readonly Color Header = Sui.Solid;                        // pop-ups, menus, native boxes: solid
+        public static readonly Color Body = Sui.Ink;
+        public static readonly Color Line = Sui.Line;                           // the rest is laid over glass
+        public static readonly Color Circle = Sui.Lift;
+        public static readonly Color CircleHover = Sui.LiftHover;
+        public static readonly Color CirclePress = Sui.LiftDown;
+        public static readonly Color CircleOff = Color.FromArgb(10, 255, 255, 255);
+        public static readonly Color Text = Sui.Text;
+        public static readonly Color Muted = Sui.Muted;
+        public static readonly Color Faint = Sui.Faint;
+        public static readonly Color Off = Color.FromArgb(84, 93, 120);         // icons of things you can't do right now
+        public static readonly Color Accent = Color.FromArgb(150, 144, 255);    // indigo for icons, text and outlines
+        public static readonly Color AccentFill = Sui.Accent;                   // indigo behind white text
+        public static readonly Color AccentHover = Sui.AccentHi;
+        public static readonly Color AccentDown = Sui.AccentLo;
+        public static readonly Color Paused = Sui.Amber;
+        public static readonly Color Rec = Color.FromArgb(222, 52, 70);
+        public static readonly Color RecHover = Color.FromArgb(240, 78, 95);
+        public static readonly Color Soft = Color.FromArgb(255, 140, 150);      // coral for small text
+        public static readonly Color Hover = Sui.Lift;
 
         public static float Scale = 1f;
         public static int D(float v) { return (int)Math.Round(v * Scale); }
 
-        static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
-        public static Font Ui(float pt) { return GetFont("Segoe UI", pt, FontStyle.Regular); }
-        public static Font UiSemi(float pt) { return GetFont("Segoe UI Semibold", pt, FontStyle.Regular); }
-        public static Font Mono(float pt) { return GetFont("Consolas", pt, FontStyle.Regular); }
-        static Font GetFont(string fam, float pt, FontStyle st)
+        public static Font Ui(float pt) { return Sui.Regular(pt); }
+        public static Font UiSemi(float pt) { return Sui.Medium(pt); }
+        public static Font Mono(float pt) { return Sui.Mono(pt); }
+        // for native boxes and menus, which draw their own text
+        public static Font Box(float pt) { return Sui.Native(pt); }
+        static Font boxMono;
+        public static Font BoxMono { get { if (boxMono == null) boxMono = new Font("Consolas", 12f); return boxMono; } }
+
+        // room a painted label needs
+        public static Size TextSize(string text, Font f)
         {
-            string key = fam + pt + st;
-            Font f;
-            if (fonts.TryGetValue(key, out f)) return f;
-            try { f = new Font(fam, pt, st, GraphicsUnit.Point); } catch { f = new Font(FontFamily.GenericSansSerif, pt); }
-            fonts[key] = f;
-            return f;
+            SizeF s = Sui.Measure(text, f);
+            return new Size((int)Math.Ceiling(s.Width) + D(8), (int)Math.Ceiling(s.Height));
         }
 
         public static void Hq(Graphics g)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         }
 
@@ -295,7 +303,7 @@ namespace Sozin
                         g.DrawLines(p, new[] { new PointF(15, 3), new PointF(21, 3), new PointF(21, 9) });
                         g.DrawLines(p, new[] { new PointF(21, 15), new PointF(21, 21), new PointF(15, 21) });
                         g.DrawLines(p, new[] { new PointF(9, 21), new PointF(3, 21), new PointF(3, 15) });
-                        using (SolidBrush o = new SolidBrush(Accent)) g.FillEllipse(o, 8.5f, 8.5f, 7, 7);
+                        using (SolidBrush o = new SolidBrush(Sui.Spark)) g.FillEllipse(o, 8.5f, 8.5f, 7, 7);
                         break;
                 }
             }
@@ -333,7 +341,7 @@ namespace Sozin
             m.Renderer = new DarkMenu();
             m.BackColor = Theme.Header;
             m.ForeColor = Theme.Text;
-            m.Font = Theme.Ui(10f);
+            m.Font = Theme.Box(10f);
             m.ShowImageMargin = true;
             m.ImageScalingSize = new Size(Theme.D(18), Theme.D(18));
             m.Padding = new Padding(Theme.D(2), Theme.D(4), Theme.D(2), Theme.D(4));
@@ -373,16 +381,16 @@ namespace Sozin
             public override Color ImageMarginGradientBegin { get { return Theme.Header; } }
             public override Color ImageMarginGradientMiddle { get { return Theme.Header; } }
             public override Color ImageMarginGradientEnd { get { return Theme.Header; } }
-            public override Color MenuBorder { get { return Theme.Line; } }
-            public override Color MenuItemBorder { get { return Theme.Hover; } }
-            public override Color MenuItemSelected { get { return Theme.Hover; } }
-            public override Color MenuItemSelectedGradientBegin { get { return Theme.Hover; } }
-            public override Color MenuItemSelectedGradientEnd { get { return Theme.Hover; } }
-            public override Color SeparatorDark { get { return Theme.Line; } }
+            public override Color MenuBorder { get { return Sui.SolidHi; } }
+            public override Color MenuItemBorder { get { return Color.FromArgb(46, 44, 110); } }
+            public override Color MenuItemSelected { get { return Color.FromArgb(46, 44, 110); } }
+            public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(46, 44, 110); } }
+            public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(46, 44, 110); } }
+            public override Color SeparatorDark { get { return Sui.SolidHi; } }
             public override Color SeparatorLight { get { return Theme.Header; } }
             public override Color CheckBackground { get { return Theme.Header; } }
-            public override Color CheckSelectedBackground { get { return Theme.Hover; } }
-            public override Color CheckPressedBackground { get { return Theme.Hover; } }
+            public override Color CheckSelectedBackground { get { return Color.FromArgb(46, 44, 110); } }
+            public override Color CheckPressedBackground { get { return Color.FromArgb(46, 44, 110); } }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Sozin Snippet Tool (C# desktop app)
 
-A Print Screen capture app for Windows, built to look like the Xbox Game Bar **Capture** widget.
+A Print Screen capture app for Windows, in the Sozin UI look shared by all the Sozin apps (glass panels, Geist type, indigo highlights).
 
 ## First run
 
@@ -47,7 +47,7 @@ The 🎤 button in the footer decides whether the microphone is recorded. The fi
 This works like the Text Actions feature in the Windows Snipping Tool.
 
 1. Drag a box around the text. The screen stays frozen while the text is read.
-2. Every word in the box is highlighted in orange, and all of it starts selected.
+2. Every word in the box is highlighted in indigo, and all of it starts selected.
 3. To pick part of the text:
    - **Drag starting on a word** to select from there in reading order, like selecting text in a document.
    - **Drag starting on empty space** to draw a box. Every word the box touches is selected, which is handy for one block in the middle of a page.
@@ -105,7 +105,7 @@ The editor is dark-themed and modelled on Android's screenshot markup:
       - **Flip horizontal** and **Flip vertical** (MS Paint-style icons) mirror the arrow.
       - These act on the arrow inside the dashed box, which is the last one you drew. Click a different arrow to work on that one instead. Each change can be undone.
   - **Box:** colour, thickness, fill (Outline, Tint or Filled) and corners (Square or Round).
-    - **Click** a box you've already drawn (on it or inside it) to select it. An orange dashed outline shows it's selected, and its settings appear in the tab. While it's selected, the colour swatches, the hex colour picker, Thickness, fill and corners all change that box. Each change is one Ctrl+Z.
+    - **Click** a box you've already drawn (on it or inside it) to select it. An indigo dashed outline shows it's selected, and its settings appear in the tab. While it's selected, the colour swatches, the hex colour picker, Thickness, fill and corners all change that box. Each change is one Ctrl+Z.
     - **Delete** removes the selected box, and **Esc** or a click on empty space deselects it.
     - Arrows work the same way in the Arrow tab: click an arrow to change its colour, thickness or style.
   - **Text:** font list (searchable, each font shown in its own style), **Import Font** (.ttf, .otf or .ttc), size, **B** / *I* / U / S styles, **No shadow / Shadow**, and colour.
@@ -168,7 +168,8 @@ Edit the files in `Source\`, then double-click `Source\build.bat`. Keep to C# 5 
 |---|---|
 | `Program.cs` | Entry point, single instance, `--tray` start |
 | `App.cs` | Tray icon, Print Screen hook, capture flow, settings menu |
-| `CapturePanel.cs` | The Game Bar–style Capture panel |
+| `CapturePanel.cs` | The Capture panel |
+| `SozinUI.cs`, `Fonts/` | The shared Sozin look: colours, fonts, backdrops, glass |
 | `Overlay.cs` | Snipping overlay: rectangle, window, UI element, full screen, color magnifier, text extractor |
 | `SpellCheck.cs` | Windows spell checker and the spell-checked typing box |
 | `TextPick.cs` | Word highlighting and selection shared by both text extractors |

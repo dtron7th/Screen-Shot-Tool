@@ -90,9 +90,12 @@ namespace Sozin
     sealed class Editor : AnimForm
     {
         // ---- look (Android dark) ----
-        static readonly Color Bg = Color.FromArgb(18, 18, 18);
-        static readonly Color Bar = Color.FromArgb(30, 30, 30);
-        static readonly Color Chip = Color.FromArgb(78, 54, 20);       // selected pill (orange tint)
+        // the same evening backdrop as the capture panel, dimmed so it never competes with the picture being edited
+        readonly Backdrop back = new Backdrop("dusk");
+        static readonly Color Bg = Sui.Ink;
+        static readonly Color Bar = Sui.Solid;
+        static readonly Color BarGlass = Color.FromArgb(178, 9, 13, 28);
+        static readonly Color Chip = Sui.AccentSoft;       // selected pill
         static readonly Color[] Palette =
         {
             Color.FromArgb(244, 67, 54), Color.FromArgb(255, 153, 0), Color.FromArgb(255, 235, 59), Color.FromArgb(76, 175, 80),
@@ -179,6 +182,7 @@ namespace Sozin
             Text = "Edit — " + Theme.AppName;
             try { Icon = Program.AppIcon; } catch { }
             BackColor = Bg;
+            back.Veil = Color.FromArgb(150, 5, 7, 14);
             ForeColor = Theme.Text;
             DoubleBuffered = true;
             KeyPreview = true;
@@ -327,7 +331,7 @@ namespace Sozin
         {
             base.OnHandleCreated(e);
             try { int on = 1; Native.DwmSetWindowAttribute(Handle, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref on, 4); } catch { }
-            try { int c = 0x00121212; Native.DwmSetWindowAttribute(Handle, 35 /*DWMWA_CAPTION_COLOR*/, ref c, 4); } catch { }
+            try { int c = 0x001C1713; Native.DwmSetWindowAttribute(Handle, 35 /*DWMWA_CAPTION_COLOR*/, ref c, 4); } catch { }
         }
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); BringUp(); }
@@ -365,14 +369,14 @@ namespace Sozin
 
         Item ChipItem(string group, string value, string label, string tipText)
         {
-            Item i = It("chip:" + group + ":" + value, "chip", TextRenderer.MeasureText(label, Theme.Ui(9.5f)).Width + Theme.D(28), label);
+            Item i = It("chip:" + group + ":" + value, "chip", Theme.TextSize(label, Theme.Ui(9.5f)).Width + Theme.D(28), label);
             i.Tip = tipText;
             return i;
         }
 
         Item ButtonItem(string id, string label, string icon, string tipText)
         {
-            Item i = It(id, "btn", TextRenderer.MeasureText(label, Theme.Ui(9.5f)).Width + Theme.D(icon != null ? 52 : 30), label);
+            Item i = It(id, "btn", Theme.TextSize(label, Theme.Ui(9.5f)).Width + Theme.D(icon != null ? 52 : 30), label);
             i.Icon = icon; i.Tip = tipText;
             return i;
         }
@@ -440,7 +444,7 @@ namespace Sozin
                 case "blur":
                     gs.Add(new List<Item> { ChipItem("blur", "pixel", "Pixelate", "Big square pixels"), ChipItem("blur", "smooth", "Blur", "Soft blur") });
                     gs.Add(new List<Item> { SliderItem("size", "How strong the blur is") });
-                    gs.Add(new List<Item> { It("hint", "label", TextRenderer.MeasureText("Drag over anything private", Theme.Ui(9f)).Width + Theme.D(6), "Drag over anything private") });
+                    gs.Add(new List<Item> { It("hint", "label", Theme.TextSize("Drag over anything private", Theme.Ui(9f)).Width + Theme.D(6), "Drag over anything private") });
                     break;
                 case "extract":
                     gs.Add(new List<Item> { It("exstatus", "label", Theme.D(300), null) });
@@ -450,7 +454,7 @@ namespace Sozin
                         ButtonItem("btn:exclear", "Clear", "x", "Remove the box") });
                     break;
                 case "eraser":
-                    gs.Add(new List<Item> { It("hint", "label", TextRenderer.MeasureText("Tap or drag over a mark to erase it", Theme.Ui(9f)).Width + Theme.D(6), "Tap or drag over a mark to erase it") });
+                    gs.Add(new List<Item> { It("hint", "label", Theme.TextSize("Tap or drag over a mark to erase it", Theme.Ui(9f)).Width + Theme.D(6), "Tap or drag over a mark to erase it") });
                     gs.Add(new List<Item> { ButtonItem("btn:clear", "Clear all", "eraser", "Remove every mark") });
                     break;
             }
@@ -1467,7 +1471,7 @@ namespace Sozin
                 {
                     float rz = Theme.D(hot ? 24 : 22);
                     RectangleF rr = new RectangleF(h.Value.X - rz / 2, h.Value.Y - rz / 2, rz, rz);
-                    using (SolidBrush b = new SolidBrush(hot ? Theme.Accent : Color.White)) g.FillEllipse(b, rr);
+                    using (SolidBrush b = new SolidBrush(hot ? Theme.AccentFill : Color.White)) g.FillEllipse(b, rr);
                     using (Pen p = new Pen(hot ? Color.White : Theme.Accent, 1.6f)) g.DrawEllipse(p, rr);
                     // little circular arrow inside
                     RectangleF ar = RectangleF.Inflate(rr, -rz * 0.26f, -rz * 0.26f);
@@ -1610,10 +1614,10 @@ namespace Sozin
             if (first == null || last == null) return;
             Theme.Hq(g);
             Rectangle panel = Rectangle.FromLTRB(first.R.X - Theme.D(7), first.R.Y - Theme.D(7), first.R.Right + Theme.D(7), last.R.Bottom + Theme.D(7));
-            Theme.FillRound(g, panel, Theme.D(14), Bar, Color.FromArgb(52, 52, 52));
+            Sui.Glass(g, panel, Theme.D(14), 1.15f);
             Hit f4 = Find("side:fliph");
             int sy = (Find("side:rot:360").R.Bottom + f4.R.Y) / 2;
-            using (Pen p = new Pen(Color.FromArgb(62, 62, 62))) g.DrawLine(p, panel.X + Theme.D(12), sy, panel.Right - Theme.D(12), sy);
+            using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, panel.X + Theme.D(12), sy, panel.Right - Theme.D(12), sy);
             int ta = TargetArrow();
             bool have = ta >= 0;
             foreach (string id in new[] { "side:rot:90", "side:rot:180", "side:rot:270", "side:rot:360", "side:fliph", "side:flipv" })
@@ -1624,7 +1628,7 @@ namespace Sozin
                 if (fill.A > 0) Theme.FillRound(g, h.R, Theme.D(10), fill, Color.Empty);
                 string icon = id.StartsWith("side:rot:") ? "rot" + id.Substring(9) : id.Substring(5);
                 float sz = Theme.D(24);
-                Color ink = !have ? Color.FromArgb(80, 80, 80) : on ? Theme.Accent : Theme.Text;
+                Color ink = !have ? Theme.Off : on ? Theme.Accent : Theme.Text;
                 Theme.Icon(g, icon, new RectangleF(h.R.X + (h.R.Width - sz) / 2f, h.R.Y + (h.R.Height - sz) / 2f, sz, sz), ink, 1.7f);
             }
         }
@@ -2232,7 +2236,7 @@ namespace Sozin
             if (exBusy)
             {
                 int bandH = Math.Max(6, r.Height / 6), y = r.Y + (exTick * Math.Max(4, r.Height / 8)) % Math.Max(1, r.Height);
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(45, 255, 153, 0))) g.FillRectangle(b, r.X, Math.Min(y, r.Bottom - bandH), r.Width, bandH);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(45, 122, 116, 255))) g.FillRectangle(b, r.X, Math.Min(y, r.Bottom - bandH), r.Width, bandH);
             }
             if (exPick != null && exPick.Any) exPick.Paint(g);
         }
@@ -2277,7 +2281,7 @@ namespace Sozin
             tb = new SpellBox();
             tb.Multiline = true;
             tb.BorderStyle = BorderStyle.None;
-            tb.BackColor = Color.FromArgb(44, 44, 44);
+            tb.BackColor = Sui.SolidHi;
             tb.Location = new Point((int)Math.Round(o.X + topLeftImg.X * s), (int)Math.Round(o.Y + topLeftImg.Y * s));
             tb.Text = text;
             ApplyTextBox();
@@ -2458,7 +2462,8 @@ namespace Sozin
         {
             Graphics g = e.Graphics;
             int W = ClientSize.Width, H = ClientSize.Height;
-            using (SolidBrush b = new SolidBrush(Bg)) g.FillRectangle(b, 0, 0, W, H);
+            back.Paint(g, 0, 0, new Rectangle(0, 0, W, H), ClientSize);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
             RectangleF ir = new RectangleF(o.X, o.Y, img.Width * s, img.Height * s);
             g.SetClip(canvas);
@@ -2554,7 +2559,7 @@ namespace Sozin
             if (h == null) return;
             if (enabled && hoverId == id) using (SolidBrush b = new SolidBrush(pressId == id ? Theme.CirclePress : Theme.Hover)) g.FillEllipse(b, h.R);
             float sz = Theme.D(22);
-            Theme.Icon(g, icon, new RectangleF(h.R.X + (h.R.Width - sz) / 2f, h.R.Y + (h.R.Height - sz) / 2f, sz, sz), enabled ? Theme.Text : Color.FromArgb(85, 85, 85), 1.7f);
+            Theme.Icon(g, icon, new RectangleF(h.R.X + (h.R.Width - sz) / 2f, h.R.Y + (h.R.Height - sz) / 2f, sz, sz), enabled ? Theme.Text : Theme.Off, 1.7f);
         }
 
         void PaintTop(Graphics g, int W)
@@ -2564,7 +2569,7 @@ namespace Sozin
             IconButton(g, "redo", "redo", redo.Count > 0);
             {
                 Hit zo = Find("zoom:out"), zm = Find("zoom:menu"), zi = Find("zoom:in");
-                using (Pen sp = new Pen(Color.FromArgb(60, 60, 60))) g.DrawLine(sp, zoomSepX, zm.R.Y + Theme.D(6), zoomSepX, zm.R.Bottom - Theme.D(6));
+                using (Pen sp = new Pen(Theme.Line)) g.DrawLine(sp, zoomSepX, zm.R.Y + Theme.D(6), zoomSepX, zm.R.Bottom - Theme.D(6));
                 Theme.Hq(g);
                 int pct = (int)Math.Round(zoom * 100);
                 foreach (Hit zh in new[] { zo, zi })
@@ -2572,7 +2577,7 @@ namespace Sozin
                     bool on = zh == zo ? pct > 10 : pct < 1000;
                     if (on && hoverId == zh.Id) using (SolidBrush b = new SolidBrush(pressId == zh.Id ? Theme.CirclePress : Theme.Hover)) g.FillEllipse(b, zh.R);
                     float cx = zh.R.X + zh.R.Width / 2f, cy = zh.R.Y + zh.R.Height / 2f, a = Theme.D(6.5f);
-                    using (Pen p = new Pen(on ? Theme.Text : Color.FromArgb(85, 85, 85), 1.8f))
+                    using (Pen p = new Pen(on ? Theme.Text : Theme.Off, 1.8f))
                     {
                         p.StartCap = p.EndCap = LineCap.Round;
                         g.DrawLine(p, cx - a, cy, cx + a, cy);
@@ -2585,7 +2590,7 @@ namespace Sozin
                     bool on = Math.Abs(zoom - 1f) > 0.001f || viewAnim;
                     if (on && hoverId == zr.Id) using (SolidBrush b = new SolidBrush(pressId == zr.Id ? Theme.CirclePress : Theme.Hover)) g.FillEllipse(b, zr.R);
                     float cx = zr.R.X + zr.R.Width / 2f, cy = zr.R.Y + zr.R.Height / 2f, a = Theme.D(7.5f), l = Theme.D(3.5f);
-                    using (Pen p = new Pen(on ? Theme.Text : Color.FromArgb(85, 85, 85), 1.7f))
+                    using (Pen p = new Pen(on ? Theme.Text : Theme.Off, 1.7f))
                     {
                         p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
                         g.DrawLines(p, new[] { new PointF(cx - a, cy - a + l), new PointF(cx - a, cy - a), new PointF(cx - a + l, cy - a) });
@@ -2593,22 +2598,22 @@ namespace Sozin
                         g.DrawLines(p, new[] { new PointF(cx + a, cy + a - l), new PointF(cx + a, cy + a), new PointF(cx + a - l, cy + a) });
                         g.DrawLines(p, new[] { new PointF(cx - a + l, cy + a), new PointF(cx - a, cy + a), new PointF(cx - a, cy + a - l) });
                     }
-                    using (SolidBrush b = new SolidBrush(on ? Theme.Text : Color.FromArgb(85, 85, 85))) g.FillEllipse(b, cx - Theme.D(2), cy - Theme.D(2), Theme.D(4), Theme.D(4));
+                    using (SolidBrush b = new SolidBrush(on ? Theme.Text : Theme.Off)) g.FillEllipse(b, cx - Theme.D(2), cy - Theme.D(2), Theme.D(4), Theme.D(4));
                 }
-                Theme.FillRound(g, zm.R, zm.R.Height / 2f, PillFill("zoom:menu", false), Color.Empty);
+                Theme.FillRound(g, zm.R, Theme.D(9), PillFill("zoom:menu", false), Color.Empty);
                 Theme.Text_(g, pct + "%", Theme.UiSemi(9.5f), pct == 100 ? Theme.Text : Theme.Accent, zm.R, StringAlignment.Center);
             }
             IconButton(g, "copy", "copy", true);
             IconButton(g, "open", "folder", true);
             Hit sv = Find("save");
-            Color fill = pressId == "save" ? Color.FromArgb(225, 128, 0) : hoverId == "save" ? Color.FromArgb(255, 170, 40) : Theme.Accent;
-            Theme.FillRound(g, sv.R, sv.R.Height / 2f, fill, Color.Empty);
-            Theme.Text_(g, "Save", Theme.UiSemi(10.5f), Color.Black, sv.R, StringAlignment.Center);
+            Color fill = pressId == "save" ? Theme.AccentDown : hoverId == "save" ? Theme.AccentHover : Theme.AccentFill;
+            Theme.FillRound(g, sv.R, Theme.D(9), fill, Color.FromArgb(80, 255, 255, 255));
+            Theme.Text_(g, "Save", Theme.UiSemi(10.5f), Color.White, sv.R, StringAlignment.Center);
             if (flash != null)
             {
-                Size ts = TextRenderer.MeasureText(flash, Theme.Ui(9.5f));
+                Size ts = Theme.TextSize(flash, Theme.Ui(9.5f));
                 Rectangle fr = new Rectangle((W - ts.Width) / 2 - Theme.D(16), TopH + Theme.D(10), ts.Width + Theme.D(32), Theme.D(32));
-                Theme.FillRound(g, fr, fr.Height / 2f, Color.FromArgb(235, 48, 48, 48), Color.Empty);
+                Theme.FillRound(g, fr, fr.Height / 2f, Color.FromArgb(240, 28, 34, 58), Color.Empty);
                 Theme.Text_(g, flash, Theme.Ui(9.5f), Theme.Text, fr, StringAlignment.Center);
             }
         }
@@ -2621,14 +2626,14 @@ namespace Sozin
 
         void PaintBottom(Graphics g, int W, int H)
         {
-            using (SolidBrush b = new SolidBrush(Bar)) g.FillRectangle(b, 0, optTop, W, H - optTop);
+            using (SolidBrush b = new SolidBrush(BarGlass)) g.FillRectangle(b, 0, optTop, W, H - optTop);
             if (!colorPanel.IsEmpty)
             {
                 Theme.Hq(g);
-                Theme.FillRound(g, colorPanel, Theme.D(14), Bar, Color.FromArgb(52, 52, 52));
-                if (colorSepY > 0) using (Pen p = new Pen(Color.FromArgb(62, 62, 62))) g.DrawLine(p, colorPanel.X + Theme.D(12), colorSepY, colorPanel.Right - Theme.D(12), colorSepY);
+                Sui.Glass(g, colorPanel, Theme.D(14), 1.15f);
+                if (colorSepY > 0) using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, colorPanel.X + Theme.D(12), colorSepY, colorPanel.Right - Theme.D(12), colorSepY);
             }
-            using (Pen p = new Pen(Color.FromArgb(44, 44, 44))) { g.DrawLine(p, 0, optTop, W, optTop); g.DrawLine(p, 0, H - ToolH, W, H - ToolH); }
+            using (Pen p = new Pen(Theme.Line)) { g.DrawLine(p, 0, optTop, W, optTop); g.DrawLine(p, 0, H - ToolH, W, H - ToolH); }
 
             foreach (Item it in items)
             {
@@ -2636,7 +2641,7 @@ namespace Sozin
                 switch (it.Kind)
                 {
                     case "sep":
-                        using (Pen p = new Pen(Color.FromArgb(60, 60, 60))) g.DrawLine(p, r.X + r.Width / 2, r.Y + Theme.D(4), r.X + r.Width / 2, r.Bottom - Theme.D(4));
+                        using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, r.X + r.Width / 2, r.Y + Theme.D(4), r.X + r.Width / 2, r.Bottom - Theme.D(4));
                         break;
                     case "label":
                         {
@@ -2652,7 +2657,7 @@ namespace Sozin
                             else if (hoverId == it.Id) using (Pen ring = new Pen(Color.FromArgb(90, 255, 255, 255), Theme.D(2))) g.DrawEllipse(ring, RectangleF.Inflate(r, Theme.D(1), Theme.D(1)));
                             RectangleF dot = RectangleF.Inflate(r, -Theme.D(sel ? 5 : 3), -Theme.D(sel ? 5 : 3));
                             using (SolidBrush b = new SolidBrush(Palette[i])) g.FillEllipse(b, dot);
-                            if (Palette[i].GetBrightness() < 0.1f) using (Pen edge = new Pen(Color.FromArgb(90, 90, 90))) g.DrawEllipse(edge, dot);
+                            if (Palette[i].GetBrightness() < 0.1f) using (Pen edge = new Pen(Theme.Line)) g.DrawEllipse(edge, dot);
                             break;
                         }
                     case "custom":
@@ -2674,7 +2679,7 @@ namespace Sozin
                         }
                     case "hex":
                         {
-                            Theme.FillRound(g, r, r.Height / 2f, PillFill(it.Id, false), Color.Empty);
+                            Theme.FillRound(g, r, Theme.D(9), PillFill(it.Id, false), Color.Empty);
                             if (r.Width < Theme.D(90))
                             {
                                 Theme.Text_(g, Hex(CurColor), Theme.Mono(8f), Theme.Text, r, StringAlignment.Center);
@@ -2696,7 +2701,7 @@ namespace Sozin
                             Rectangle t = Track(r);
                             float cy = t.Y + t.Height / 2f, frac = (v - min) / (max - min), kx = t.X + frac * t.Width;
                             using (GraphicsPath bg = Theme.Round(new RectangleF(t.X, cy - Theme.D(2), t.Width, Theme.D(4)), Theme.D(2)))
-                            using (SolidBrush b = new SolidBrush(Color.FromArgb(70, 70, 70))) g.FillPath(b, bg);
+                            using (SolidBrush b = new SolidBrush(Theme.CircleHover)) g.FillPath(b, bg);
                             if (kx > t.X)
                                 using (GraphicsPath fg = Theme.Round(new RectangleF(t.X, cy - Theme.D(2), kx - t.X, Theme.D(4)), Theme.D(2)))
                                 using (SolidBrush b = new SolidBrush(Theme.Accent)) g.FillPath(b, fg);
@@ -2710,7 +2715,7 @@ namespace Sozin
                         {
                             bool on = ChipOn(it.Id);
                             bool off = (it.Id.StartsWith("chip:flip:") || it.Id.StartsWith("chip:rot:")) && TargetArrow() < 0;
-                            Theme.FillRound(g, r, r.Height / 2f, off ? Color.FromArgb(40, 40, 40) : PillFill(it.Id, on), Color.Empty);
+                            Theme.FillRound(g, r, Theme.D(9), off ? Theme.CircleOff : PillFill(it.Id, on), Color.Empty);
                             Theme.Text_(g, it.Text, on ? Theme.UiSemi(9.5f) : Theme.Ui(9.5f), off ? Theme.Faint : on ? Theme.Accent : Theme.Text, r, StringAlignment.Center);
                             break;
                         }
@@ -2718,10 +2723,10 @@ namespace Sozin
                         {
                             bool enabled = BtnEnabled(it.Id);
                             bool accent = (it.Id == "btn:import" || it.Id == "btn:excopyall") && enabled;
-                            Color fill = !enabled ? Color.FromArgb(40, 40, 40) : PillFill(it.Id, false);
-                            if (accent) fill = pressId == it.Id ? Color.FromArgb(225, 128, 0) : hoverId == it.Id ? Color.FromArgb(255, 170, 40) : Theme.Accent;
-                            Color fg = accent ? Color.Black : enabled ? Theme.Text : Theme.Faint;
-                            Theme.FillRound(g, r, r.Height / 2f, fill, Color.Empty);
+                            Color fill = !enabled ? Theme.CircleOff : PillFill(it.Id, false);
+                            if (accent) fill = pressId == it.Id ? Theme.AccentDown : hoverId == it.Id ? Theme.AccentHover : Theme.AccentFill;
+                            Color fg = accent ? Color.White : enabled ? Theme.Text : Theme.Faint;
+                            Theme.FillRound(g, r, Theme.D(9), fill, Color.Empty);
                             float iz = Theme.D(17), tx = r.X + Theme.D(14);
                             if (it.Icon != null) { Theme.Icon(g, it.Icon, new RectangleF(tx, r.Y + (r.Height - iz) / 2f, iz, iz), fg, 1.7f); tx += iz + Theme.D(7); }
                             Theme.Text_(g, it.Text, accent ? Theme.UiSemi(9.5f) : Theme.Ui(9.5f), fg, new RectangleF(tx, r.Y, r.Right - tx - Theme.D(8), r.Height), StringAlignment.Near);
@@ -2783,8 +2788,8 @@ namespace Sozin
                 Hit h = Find("tool:" + Tools[i]);
                 bool sel = tool == Tools[i];
                 Rectangle pill = new Rectangle(h.R.X + (h.R.Width - Theme.D(58)) / 2, h.R.Y + Theme.D(4), Theme.D(58), Theme.D(32));
-                if (sel) Theme.FillRound(g, pill, pill.Height / 2f, Chip, Color.Empty);
-                else if (hoverId == h.Id) Theme.FillRound(g, pill, pill.Height / 2f, Theme.Hover, Color.Empty);
+                if (sel) Theme.FillRound(g, pill, Theme.D(10), Chip, Color.Empty);
+                else if (hoverId == h.Id) Theme.FillRound(g, pill, Theme.D(10), Theme.Hover, Color.Empty);
                 float sz = Theme.D(22);
                 Theme.Icon(g, ToolIcons[i], new RectangleF(pill.X + (pill.Width - sz) / 2f, pill.Y + (pill.Height - sz) / 2f, sz, sz), sel ? Theme.Accent : Theme.Text, 1.6f);
                 Theme.Text_(g, ToolNames[i], Theme.Ui(8.5f), sel ? Theme.Text : Theme.Muted, new RectangleF(h.R.X, pill.Bottom + Theme.D(4), h.R.Width, Theme.D(18)), StringAlignment.Center);

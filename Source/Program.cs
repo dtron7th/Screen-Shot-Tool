@@ -36,6 +36,7 @@ namespace Sozin
 
                 using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
                 try { AppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { AppIcon = SystemIcons.Application; }
+                Sui.LoadFonts(Theme.AppName);
                 Store.Load();
 
                 App app = new App(tray);

@@ -1,4 +1,4 @@
-// Sozin - X · Snippet Tool — the Capture panel (modelled on the Xbox Game Bar capture widget)
+// Sozin - X · Snippet Tool — the Capture panel (buttons grouped on panes of glass)
 //   Group 1: Screenshot (whole screen) · Record video
 //   Group 2: Snipping area drop-down (Full screen / Window / Individual toolbar / Free rectangle)
 //   Group 3: Color picker · Text extractor
@@ -20,6 +20,7 @@ namespace Sozin
         public CapturePanel(App app)
         {
             this.app = app;
+            Back.Veil = Color.Empty;
             Title = "Capture";
             TitleIcon = "camera";
             ShowPin = true;
@@ -137,14 +138,14 @@ namespace Sozin
         void PaintRecDot(Graphics g, float cx, float cy, float d)
         {
             bool on = app.RecordPaused || blink;
-            Color c = app.RecordPaused ? Theme.Accent : (on ? Theme.Rec : Color.FromArgb(120, 20, 28));
+            Color c = app.RecordPaused ? Theme.Paused : (on ? Theme.Rec : Color.FromArgb(110, 222, 52, 70));
             using (SolidBrush b = new SolidBrush(c)) g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
         }
 
         void PaintRecThin(Graphics g)
         {
             int w = ClientSize.Width, h = ClientSize.Height;
-            using (SolidBrush bg = new SolidBrush(Theme.Header)) g.FillRectangle(bg, 0, 0, w, h);
+            using (Pen edge = new Pen(Sui.LineHi)) g.DrawRectangle(edge, 0, 0, w - 1, h - 1);
             using (Pen p = new Pen(Theme.Line))
                 foreach (int sx in seps) g.DrawLine(p, sx, Theme.D(10), sx, h - Theme.D(10));
             Hit logo = Find("logo");
@@ -152,14 +153,14 @@ namespace Sozin
             Theme.Icon(g, "logo", new RectangleF(logo.R.X + (logo.R.Width - ls) / 2f, logo.R.Y + (logo.R.Height - ls) / 2f, ls, ls), Theme.Text, 2f);
             Theme.Hq(g);
             PaintRecDot(g, timerR.X + Theme.D(10), timerR.Y + timerR.Height / 2f, Theme.D(10));
-            Theme.Text_(g, (app.RecordPaused ? "PAUSED  " : "REC  ") + app.RecordTime, Theme.UiSemi(10.5f), app.RecordPaused ? Theme.Accent : Theme.Text,
+            Theme.Text_(g, (app.RecordPaused ? "PAUSED " : "REC ") + app.RecordTime, Theme.Mono(9.5f), app.RecordPaused ? Theme.Paused : Theme.Text,
                 new RectangleF(timerR.X + Theme.D(22), timerR.Y, timerR.Width - Theme.D(22), timerR.Height), StringAlignment.Near);
             foreach (string id in new[] { "rpause", "rstop" })
             {
                 Hit hh = Find(id);
                 bool stop = id == "rstop";
-                Color fill = stop ? (IsHover(id) ? Color.FromArgb(248, 40, 56) : Theme.Rec) : (IsDown(id) ? Theme.CirclePress : IsHover(id) ? Theme.CircleHover : Color.Empty);
-                if (fill != Color.Empty) Theme.FillRound(g, hh.R, Theme.D(6), fill, Color.Empty);
+                Color fill = stop ? (IsHover(id) ? Theme.RecHover : Theme.Rec) : (IsDown(id) ? Theme.CirclePress : IsHover(id) ? Theme.CircleHover : Color.Empty);
+                if (fill != Color.Empty) Theme.FillRound(g, hh.R, Theme.D(9), fill, Color.Empty);
                 float s2 = Theme.D(18);
                 string icon = stop ? "stop" : app.RecordPaused ? "play" : "pause";
                 Color ic = app.RecordBusy && !stop ? Theme.Faint : (stop ? Color.White : Theme.Text);
@@ -173,18 +174,17 @@ namespace Sozin
         void PaintRec(Graphics g)
         {
             int w = ClientSize.Width, h = ClientSize.Height;
-            using (SolidBrush b = new SolidBrush(Theme.Body)) g.FillRectangle(b, 0, HeaderH + 1, w, h - HeaderH - 1);
             Hit pz = Find("rpause");
-            int sx = pz.R.X - Theme.D(SepPad) - 1;
-            using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, sx, circleY + Theme.D(6), sx, circleY + Theme.D(Circ) + Theme.D(26));
+            Pane(g, timerR, timerR);
+            Pane(g, pz.R, Find("rstop").R);
             Theme.Hq(g);
             // timer block: ● 00:12, then what is being recorded
             float d = Theme.D(14);
             PaintRecDot(g, timerR.X + d / 2 + Theme.D(2), timerR.Y + Theme.D(26), d);
-            Theme.Text_(g, app.RecordTime, Theme.UiSemi(22f), app.RecordPaused ? Theme.Accent : Theme.Text,
+            Theme.Text_(g, app.RecordTime, Theme.Mono(20f), app.RecordPaused ? Theme.Paused : Theme.Text,
                 new RectangleF(timerR.X + d + Theme.D(10), timerR.Y, timerR.Width - d - Theme.D(10), Theme.D(52)), StringAlignment.Near);
             string state = app.RecordPaused ? "Paused" : "Recording";
-            Theme.Text_(g, state + (app.RecordingMic ? "  ·  mic on" : "  ·  no mic"), Theme.Ui(9f), app.RecordPaused ? Theme.Accent : Color.FromArgb(255, 120, 120),
+            Theme.Text_(g, state + (app.RecordingMic ? "  ·  mic on" : "  ·  no mic"), Theme.Ui(9f), app.RecordPaused ? Theme.Paused : Theme.Soft,
                 new RectangleF(timerR.X, timerR.Y + Theme.D(50), timerR.Width, Theme.D(18)), StringAlignment.Near);
             Theme.Text_(g, RecInfo(), Theme.Ui(8.5f), Theme.Muted, new RectangleF(timerR.X, timerR.Y + Theme.D(68), timerR.Width, Theme.D(18)), StringAlignment.Near);
             CircleButton(g, pz, app.RecordPaused ? "play" : "pause", app.RecordPaused ? "Resume" : "Pause", false);
@@ -220,7 +220,7 @@ namespace Sozin
         void PaintThin(Graphics g)
         {
             int w = ClientSize.Width, h = ClientSize.Height;
-            using (SolidBrush bg = new SolidBrush(Theme.Header)) g.FillRectangle(bg, 0, 0, w, h);
+            using (Pen edge = new Pen(Sui.LineHi)) g.DrawRectangle(edge, 0, 0, w - 1, h - 1);
             using (Pen p = new Pen(Theme.Line))
                 foreach (int sx in seps) g.DrawLine(p, sx, Theme.D(10), sx, h - Theme.D(10));
             Hit logo = Find("logo");
@@ -232,13 +232,13 @@ namespace Sozin
             {
                 Hit hh = Find(id);
                 bool live = id == "rec" && app.Recording;
-                if (live) Theme.FillRound(g, hh.R, Theme.D(6), IsHover(id) ? Color.FromArgb(248, 40, 56) : Theme.Rec, Color.Empty);
-                else if (IsHover(id)) Theme.FillRound(g, hh.R, Theme.D(6), IsDown(id) ? Theme.CirclePress : Theme.CircleHover, Color.Empty);
+                if (live) Theme.FillRound(g, hh.R, Theme.D(9), IsHover(id) ? Theme.RecHover : Theme.Rec, Color.Empty);
+                else if (IsHover(id)) Theme.FillRound(g, hh.R, Theme.D(9), IsDown(id) ? Theme.CirclePress : Theme.CircleHover, Color.Empty);
                 string icon; Color col = Theme.Text;
                 switch (id)
                 {
                     case "shot": icon = "camera"; break;
-                    case "rec": icon = live ? "stop" : "record"; if (!live) col = Color.FromArgb(205, 205, 205); break;
+                    case "rec": icon = live ? "stop" : "record"; if (!live) col = Sui.Coral; break;
                     case "color": icon = "picker"; break;
                     case "text": icon = "textscan"; break;
                     case "editor": icon = "pen"; break;
@@ -254,16 +254,16 @@ namespace Sozin
 
             Hit main = Find("snip"), menu = Find("snipmenu");
             Rectangle all = Rectangle.Union(main.R, menu.R);
-            Theme.FillRound(g, all, Theme.D(6), Theme.Circle, Color.Empty);
+            Theme.FillRound(g, all, Theme.D(9), Theme.Circle, Color.Empty);
             foreach (Hit hh in new[] { main, menu })
             {
                 if (!IsHover(hh.Id)) continue;
                 System.Drawing.Drawing2D.GraphicsState st = g.Save();
                 g.SetClip(hh.R);
-                Theme.FillRound(g, all, Theme.D(6), IsDown(hh.Id) ? Theme.CirclePress : Theme.CircleHover, Color.Empty);
+                Theme.FillRound(g, all, Theme.D(9), IsDown(hh.Id) ? Theme.CirclePress : Theme.CircleHover, Color.Empty);
                 g.Restore(st);
             }
-            using (Pen p = new Pen(Color.FromArgb(90, 90, 90)))
+            using (Pen p = new Pen(Theme.Line))
                 g.DrawLine(p, menu.R.X, menu.R.Y + Theme.D(8), menu.R.X, menu.R.Bottom - Theme.D(8));
             float ms = Theme.D(18);
             Theme.Icon(g, Theme.ModeIcon(app.Mode), new RectangleF(main.R.X + Theme.D(10), main.R.Y + (main.R.Height - ms) / 2f, ms, ms), Theme.Text, 1.5f);
@@ -276,7 +276,7 @@ namespace Sozin
             {
                 Hit rec = Find("rec");
                 // small timer badge under the record button
-                Theme.Text_(g, app.RecordTime, Theme.Ui(6.5f), Color.FromArgb(255, 120, 120), new RectangleF(rec.R.X - Theme.D(6), rec.R.Bottom - Theme.D(2), rec.R.Width + Theme.D(12), Theme.D(10)), StringAlignment.Center);
+                Theme.Text_(g, app.RecordTime, Theme.Ui(6.5f), Theme.Soft, new RectangleF(rec.R.X - Theme.D(6), rec.R.Bottom - Theme.D(2), rec.R.Width + Theme.D(12), Theme.D(10)), StringAlignment.Center);
             }
         }
 
@@ -358,7 +358,7 @@ namespace Sozin
             {
                 string md = mode;
                 ToolStripMenuItem it = DarkMenu.Item(m, Theme.ModeName(md), Theme.ModeIcon(md), delegate { app.Mode = md; UpdateTips(); Invalidate(); app.Snip(md); });
-                if (md == app.Mode) { it.Font = Theme.UiSemi(10f); it.ForeColor = Theme.Accent; }
+                if (md == app.Mode) { it.Font = new Font("Segoe UI Semibold", 10f); it.ForeColor = Theme.Accent; }
             }
             m.Closed += delegate { BeginInvoke((MethodInvoker)delegate { m.Dispose(); }); };
             Rectangle a = Rectangle.Union(Find("snip").R, Find("snipmenu").R);
@@ -386,18 +386,12 @@ namespace Sozin
         {
             if (recording) { if (Compact) PaintRecThin(g); else PaintRec(g); return; }
             if (Compact) { PaintThin(g); return; }
-            int w = ClientSize.Width, h = ClientSize.Height, fy = h - Theme.D(52);
-            using (SolidBrush b = new SolidBrush(Theme.Body)) g.FillRectangle(b, 0, HeaderH + 1, w, h - HeaderH - 1);
-            using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, 0, fy, w, fy);
-
-            // group separators
-            using (Pen p = new Pen(Theme.Line))
-            {
-                Hit rec = Find("rec"), col = Find("color");
-                int s1 = rec.R.Right + Theme.D(SepPad), s2 = col.R.X - Theme.D(SepPad) - 1;
-                g.DrawLine(p, s1, circleY + Theme.D(6), s1, circleY + Theme.D(Circ) + Theme.D(26));
-                g.DrawLine(p, s2, circleY + Theme.D(6), s2, circleY + Theme.D(Circ) + Theme.D(26));
-            }
+            int w = ClientSize.Width, h = ClientSize.Height;
+            
+            // one pane of glass per group
+            Pane(g, Find("shot").R, Find("rec").R);
+            Pane(g, Find("snip").R, Find("snipmenu").R);
+            Pane(g, Find("color").R, Find("editor").R);
 
             CircleButton(g, Find("shot"), "camera", "Screenshot", false);
             CircleButton(g, Find("rec"), app.Recording ? "stop" : "record", app.Recording ? app.RecordTime : "Record", app.Recording);
@@ -408,14 +402,14 @@ namespace Sozin
 
             // footer
             Hit cap = Find("captures");
-            if (IsHover("captures")) Theme.FillRound(g, cap.R, Theme.D(4), IsDown("captures") ? Theme.CirclePress : Theme.Hover, Color.Empty);
+            if (IsHover("captures")) Theme.FillRound(g, cap.R, Theme.D(9), IsDown("captures") ? Theme.CirclePress : Theme.Hover, Color.Empty);
             float ic = Theme.D(22);
             Theme.Icon(g, "gallery", new RectangleF(cap.R.X + Theme.D(10), cap.R.Y + (cap.R.Height - ic) / 2f, ic, ic), Theme.Text, 1.5f);
-            Theme.Text_(g, "See my captures", Theme.Ui(12f), Theme.Text, new RectangleF(cap.R.X + Theme.D(42), cap.R.Y, cap.R.Width - Theme.D(44), cap.R.Height), StringAlignment.Near);
+            Theme.Text_(g, "See my captures", Theme.UiSemi(10f), Theme.Text, new RectangleF(cap.R.X + Theme.D(42), cap.R.Y, cap.R.Width - Theme.D(44), cap.R.Height), StringAlignment.Near);
             foreach (string id in new[] { "mic", "gear" })
             {
                 Hit hh = Find(id);
-                if (IsHover(id)) Theme.FillRound(g, hh.R, Theme.D(4), IsDown(id) ? Theme.CirclePress : Theme.Hover, Color.Empty);
+                if (IsHover(id)) Theme.FillRound(g, hh.R, Theme.D(9), IsDown(id) ? Theme.CirclePress : Theme.Hover, Color.Empty);
                 float s = Theme.D(20);
                 string icon = id == "gear" ? "gear" : (app.MicOn ? "mic" : "mic-off");
                 Color col = id == "mic" && app.MicOn ? Theme.Accent : Theme.Text;
@@ -423,24 +417,32 @@ namespace Sozin
             }
         }
 
+        // the glass behind a group of buttons, with room for their captions
+        void Pane(Graphics g, Rectangle first, Rectangle last)
+        {
+            int m = Theme.D(13);
+            RectangleF r = RectangleF.FromLTRB(first.X - m, circleY - m, last.Right + m, circleY + Theme.D(Circ) + Theme.D(34));
+            Sui.Glass(g, r, Theme.D(14));
+        }
+
         void CircleButton(Graphics g, Hit h, string icon, string caption, bool live)
         {
-            Color fill = live ? (IsHover(h.Id) ? Color.FromArgb(248, 40, 56) : Theme.Rec)
+            Color fill = live ? (IsHover(h.Id) ? Theme.RecHover : Theme.Rec)
                               : IsDown(h.Id) ? Theme.CirclePress : IsHover(h.Id) ? Theme.CircleHover : Theme.Circle;
-            using (SolidBrush b = new SolidBrush(fill)) g.FillEllipse(b, h.R);
+            Theme.FillRound(g, new RectangleF(h.R.X + 0.5f, h.R.Y + 0.5f, h.R.Width - 1, h.R.Height - 1), Theme.D(13), fill, live ? Color.Empty : Theme.Line);
             float s = Theme.D(icon == "record" ? 26 : 24);
-            Color ic = icon == "record" ? Color.FromArgb(205, 205, 205) : Theme.Text;
+            Color ic = icon == "record" ? Sui.Coral : Theme.Text;
             Theme.Icon(g, icon, new RectangleF(h.R.X + (h.R.Width - s) / 2f, h.R.Y + (h.R.Height - s) / 2f, s, s), ic, 1.5f);
             RectangleF cr = new RectangleF(h.R.X - Theme.D(14), h.R.Bottom + Theme.D(8), h.R.Width + Theme.D(28), Theme.D(18));
-            Theme.Text_(g, caption, Theme.Ui(8.5f), live ? Color.FromArgb(255, 120, 120) : Theme.Muted, cr, StringAlignment.Center);
+            Theme.Text_(g, caption, Theme.Ui(8.5f), live ? Theme.Soft : Theme.Muted, cr, StringAlignment.Center);
         }
 
         void PaintPill(Graphics g)
         {
             Hit main = Find("snip"), menu = Find("snipmenu");
             Rectangle all = Rectangle.Union(main.R, menu.R);
-            float rad = all.Height / 2f;
-            Theme.FillRound(g, all, rad, Theme.Circle, Color.Empty);
+            float rad = Theme.D(13);
+            Theme.FillRound(g, all, rad, Theme.Circle, Theme.Line);
             // hover tint on just the part under the mouse
             foreach (Hit h in new[] { main, menu })
             {
@@ -450,7 +452,7 @@ namespace Sozin
                 Theme.FillRound(g, all, rad, IsDown(h.Id) ? Theme.CirclePress : Theme.CircleHover, Color.Empty);
                 g.Restore(st);
             }
-            using (Pen p = new Pen(Color.FromArgb(90, 90, 90)))
+            using (Pen p = new Pen(Theme.Line))
                 g.DrawLine(p, menu.R.X, menu.R.Y + Theme.D(14), menu.R.X, menu.R.Bottom - Theme.D(14));
             float s = Theme.D(22);
             Theme.Icon(g, Theme.ModeIcon(app.Mode), new RectangleF(main.R.X + Theme.D(18), main.R.Y + (main.R.Height - s) / 2f, s, s), Theme.Text, 1.5f);

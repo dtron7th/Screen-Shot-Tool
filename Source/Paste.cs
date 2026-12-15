@@ -134,7 +134,7 @@ namespace Sozin
             int pad = Theme.D(22), y = HeaderH + Theme.D(16);
             Theme.Hq(g);
             Rectangle tr = new Rectangle(pad, y, Theme.D(120), Theme.D(84));
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 40, 40))) g.FillRectangle(b, tr);
+            Theme.FillRound(g, tr, Theme.D(8), Sui.Well, Sui.LineHi);
             if (thumb != null) g.DrawImage(thumb, tr.X + (tr.Width - thumb.Width) / 2, tr.Y + (tr.Height - thumb.Height) / 2, thumb.Width, thumb.Height);
             int tx = tr.Right + Theme.D(16), w = ClientSize.Width - tx - pad;
             using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString("Paste the copied image", Theme.UiSemi(12.5f), b, new RectangleF(tx, y, w, Theme.D(28)));

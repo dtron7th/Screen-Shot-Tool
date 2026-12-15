@@ -19,7 +19,7 @@ namespace Sozin
 {
     static class Updater
     {
-        public const string Version = "1.0.9";
+        public const string Version = "1.1.0";
         public const string Repo = "dtron7th/Screen-Shot-Tool";
         const string Raw = "https://raw.githubusercontent.com/" + Repo + "/main/";
         // GitHub's API serves the file as it is right now; the raw site can lag a few minutes behind a push
@@ -230,7 +230,7 @@ namespace Sozin
                         : state == "restarting" ? "Installing — Snippet Tool will restart in a moment."
                         : state == "failed" ? "The update didn't download: " + error + "  Try again, or later."
                         : "Snippet Tool " + version + " is ready. You have " + Updater.Version + ". Update now?";
-            using (SolidBrush b = new SolidBrush(state == "failed" ? Color.FromArgb(255, 130, 130) : Theme.Muted))
+            using (SolidBrush b = new SolidBrush(state == "failed" ? Theme.Soft : Theme.Muted))
                 g.DrawString(body, Theme.Ui(9.5f), b, new RectangleF(pad, y + Theme.D(32), w, Theme.D(40)));
             int ny = y + Theme.D(74);
             if (notes.Length > 0)
@@ -242,7 +242,7 @@ namespace Sozin
             if (state == "downloading" || state == "restarting")
             {
                 Rectangle bar = new Rectangle(pad, ny, w, Theme.D(6));
-                Theme.FillRound(g, bar, bar.Height / 2f, Color.FromArgb(60, 60, 60), Color.Empty);
+                Theme.FillRound(g, bar, bar.Height / 2f, Theme.Line, Color.Empty);
                 int fw = state == "restarting" ? w : Math.Max(bar.Height, w * pct / 100);
                 Theme.FillRound(g, new Rectangle(bar.X, bar.Y, fw, bar.Height), bar.Height / 2f, Theme.Accent, Color.Empty);
             }

@@ -13,8 +13,13 @@ namespace Sozin
         public Hit(string id, Rectangle r, string tip) { Id = id; R = r; Tip = tip; }
     }
 
-    class WidgetForm : AnimForm
+    class WidgetForm : AnimForm, IBackdropHost
     {
+        readonly Backdrop back = new Backdrop("dusk");
+        public Backdrop Back { get { return back; } }
+        protected override void OnPaintBackground(PaintEventArgs e) { back.Paint(e.Graphics, 0, 0, e.ClipRectangle, ClientSize); }
+        protected override void Dispose(bool disposing) { if (disposing) back.Dispose(); base.Dispose(disposing); }
+
         protected readonly int HeaderH = Theme.D(46);
         protected string Title = "", TitleIcon = "camera";
         protected bool ShowPin, ShowClose = true;
@@ -27,6 +32,7 @@ namespace Sozin
 
         public WidgetForm()
         {
+            back.Veil = Color.FromArgb(105, 6, 8, 16);   // calmer behind text; the capture panel clears it
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -98,17 +104,16 @@ namespace Sozin
             Theme.Hq(g);
             if (Compact) { PaintBody(g); return; }
             int w = ClientSize.Width;
-            using (SolidBrush b = new SolidBrush(Theme.Header)) g.FillRectangle(b, 0, 0, w, HeaderH);
-            using (Pen p = new Pen(Theme.Line)) g.DrawLine(p, 0, HeaderH, w, HeaderH);
+            using (Pen p = new Pen(Sui.LineHi)) g.DrawRectangle(p, 0, 0, w - 1, ClientSize.Height - 1);
             // grip
-            using (Pen p = new Pen(Color.FromArgb(140, 140, 140), Theme.D(2)))
+            using (Pen p = new Pen(Color.FromArgb(90, 255, 255, 255), Theme.D(2)))
             {
                 p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
                 g.DrawLine(p, w / 2 - Theme.D(14), Theme.D(6), w / 2 + Theme.D(14), Theme.D(6));
             }
             int ic = Theme.D(20);
             Theme.Icon(g, TitleIcon, new RectangleF(Theme.D(14), (HeaderH - ic) / 2f, ic, ic), Theme.Text, 1.8f);
-            Theme.Text_(g, Title, Theme.Ui(12.5f), Theme.Text, new RectangleF(Theme.D(42), 0, w - Theme.D(140), HeaderH), StringAlignment.Near);
+            Theme.Text_(g, Title, Sui.Semi(11f), Theme.Text, new RectangleF(Theme.D(42), 0, w - Theme.D(140), HeaderH), StringAlignment.Near);
             foreach (string id in new[] { "pin", "close" })
             {
                 Hit h = Find(id);
@@ -161,11 +166,11 @@ namespace Sozin
         protected void PaintButton(Graphics g, Hit h, string icon, string label, bool accent)
         {
             if (h == null) return;
-            Color fill = accent ? (IsDown(h.Id) ? Color.FromArgb(225, 128, 0) : IsHover(h.Id) ? Color.FromArgb(255, 170, 40) : Theme.Accent)
+            Color fill = accent ? (IsDown(h.Id) ? Theme.AccentDown : IsHover(h.Id) ? Theme.AccentHover : Theme.AccentFill)
                                 : (IsDown(h.Id) ? Theme.CirclePress : IsHover(h.Id) ? Theme.CircleHover : Theme.Circle);
-            Theme.FillRound(g, h.R, Theme.D(6), fill, Color.Empty);
-            Color fg = accent ? Color.Black : Theme.Text;
-            Font f = Theme.Ui(10f);
+            Theme.FillRound(g, h.R, Theme.D(9), fill, accent ? Color.FromArgb(80, 255, 255, 255) : Theme.Line);
+            Color fg = accent ? Color.White : Theme.Text;
+            Font f = Theme.UiSemi(9.5f);
             float iconS = icon != null ? Theme.D(18) : 0, gap = icon != null && label != null ? Theme.D(8) : 0;
             float tw = label != null ? g.MeasureString(label, f).Width : 0;
             float x = h.R.X + (h.R.Width - iconS - gap - tw) / 2f;

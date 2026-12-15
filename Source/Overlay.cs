@@ -570,7 +570,7 @@ namespace Sozin
             int x = bar.X + Theme.D(8) + StatusWidth() + Theme.D(6), h = Theme.D(32), y = bar.Y + (bar.Height - h) / 2;
             foreach (string id in ids)
             {
-                int w = id == "close" ? h : TextRenderer.MeasureText(BtnLabel(id), Theme.Ui(9.5f)).Width + Theme.D(30);
+                int w = id == "close" ? h : Theme.TextSize(BtnLabel(id), Theme.Ui(9.5f)).Width + Theme.D(30);
                 l.Add(new KeyValuePair<string, Rectangle>(id, new Rectangle(x, y, w, h)));
                 x += w + Theme.D(6);
             }
@@ -592,7 +592,7 @@ namespace Sozin
             return pick.Status(0);
         }
 
-        int StatusWidth() { return Math.Max(Theme.D(140), TextRenderer.MeasureText("All 9999 words selected", Theme.Ui(9f)).Width + Theme.D(8)); }
+        int StatusWidth() { return Math.Max(Theme.D(140), Theme.TextSize("All 9999 words selected", Theme.Ui(9f)).Width + Theme.D(8)); }
 
         Rectangle TextBar()
         {
@@ -602,7 +602,7 @@ namespace Sozin
             if (!ocrBusy)
             {
                 string[] ids = HasWords ? new[] { "copyall", "copysel", "open" } : new[] { "again" };
-                foreach (string id in ids) w += TextRenderer.MeasureText(BtnLabel(id), Theme.Ui(9.5f)).Width + Theme.D(36);
+                foreach (string id in ids) w += Theme.TextSize(BtnLabel(id), Theme.Ui(9.5f)).Width + Theme.D(36);
                 w += Theme.D(38);
             }
             int h = Theme.D(46), x = s0.X, y = s0.Bottom + Theme.D(10);
@@ -721,29 +721,29 @@ namespace Sozin
                 // a soft sweeping band while the text is being read
                 Rectangle s0 = ToClient(sel);
                 int bandH = Math.Max(6, s0.Height / 6), y = s0.Y + (spinTick * Math.Max(4, s0.Height / 8)) % Math.Max(1, s0.Height);
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(45, 255, 153, 0))) g.FillRectangle(b, s0.X, Math.Min(y, s0.Bottom - bandH), s0.Width, bandH);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(45, 122, 116, 255))) g.FillRectangle(b, s0.X, Math.Min(y, s0.Bottom - bandH), s0.Width, bandH);
             }
 
             Rectangle bar = TextBar();
             if (bar.IsEmpty) return;
-            Theme.FillRound(g, bar, Theme.D(10), Color.FromArgb(245, 31, 31, 31), Theme.Line);
+            Theme.FillRound(g, bar, Theme.D(10), Color.FromArgb(245, 14, 18, 34), Theme.Line);
             float iz = Theme.D(18);
             Theme.Icon(g, "textscan", new RectangleF(bar.X + Theme.D(12), bar.Y + (bar.Height - iz) / 2f, iz, iz), Theme.Accent, 1.7f);
-            Color sc = ocrError != null ? Color.FromArgb(255, 120, 120) : flashText != null ? Theme.Accent : Theme.Text;
+            Color sc = ocrError != null ? Theme.Soft : flashText != null ? Theme.Accent : Theme.Text;
             Theme.Text_(g, Status(), Theme.Ui(9f), sc, new RectangleF(bar.X + Theme.D(38), bar.Y, StatusWidth() - Theme.D(26), bar.Height), StringAlignment.Near);
             foreach (KeyValuePair<string, Rectangle> b in TextButtons())
             {
                 Rectangle r = b.Value;
                 bool primary = b.Key == "copyall" || b.Key == "again", enabled = b.Key != "copysel" || ChosenCount > 0;
                 bool hov = hoverBtn == b.Key && enabled;
-                Color fill = primary ? (hov ? Color.FromArgb(255, 170, 40) : Theme.Accent) : !enabled ? Color.FromArgb(44, 44, 44) : hov ? Theme.CircleHover : Theme.Circle;
+                Color fill = primary ? (hov ? Theme.AccentHover : Theme.AccentFill) : !enabled ? Theme.CircleOff : hov ? Theme.CircleHover : Theme.Circle;
                 Theme.FillRound(g, r, r.Height / 2f, fill, Color.Empty);
                 if (b.Key == "close")
                 {
                     float xs = Theme.D(14);
                     Theme.Icon(g, "x", new RectangleF(r.X + (r.Width - xs) / 2f, r.Y + (r.Height - xs) / 2f, xs, xs), Theme.Text, 1.8f);
                 }
-                else Theme.Text_(g, BtnLabel(b.Key), primary ? Theme.UiSemi(9.5f) : Theme.Ui(9.5f), primary ? Color.Black : enabled ? Theme.Text : Theme.Faint, r, StringAlignment.Center);
+                else Theme.Text_(g, BtnLabel(b.Key), primary ? Theme.UiSemi(9.5f) : Theme.Ui(9.5f), primary ? Color.White : enabled ? Theme.Text : Theme.Faint, r, StringAlignment.Center);
             }
         }
 
@@ -793,7 +793,7 @@ namespace Sozin
         Rectangle HintRect()
         {
             Rectangle s = CurrentScreen();
-            Size ts = TextRenderer.MeasureText(HintText(), Theme.Ui(10f));
+            Size ts = Theme.TextSize(HintText(), Theme.Ui(10f));
             int w = ts.Width + Theme.D(58), h = Theme.D(40);
             return new Rectangle(s.X + (s.Width - w) / 2, s.Y + Theme.D(18), w, h);
         }
@@ -802,7 +802,7 @@ namespace Sozin
         {
             if (sel.IsEmpty || label.Length == 0 || mode == "color" || textPhase) return Rectangle.Empty;
             Rectangle r = ToClient(sel);
-            Size ts = TextRenderer.MeasureText(label, Theme.Ui(9f));
+            Size ts = Theme.TextSize(label, Theme.Ui(9f));
             int w = ts.Width + Theme.D(18), h = Theme.D(26);
             int x = r.X, y = r.Bottom + Theme.D(8);
             Rectangle scr = CurrentScreen();
@@ -848,13 +848,13 @@ namespace Sozin
             Rectangle lr = LabelRect();
             if (!lr.IsEmpty)
             {
-                Theme.FillRound(g, lr, Theme.D(5), Color.FromArgb(235, 31, 31, 31), Theme.Line);
+                Theme.FillRound(g, lr, Theme.D(5), Color.FromArgb(235, 14, 18, 34), Theme.Line);
                 Theme.Text_(g, label, Theme.Ui(9f), Theme.Text, lr, StringAlignment.Center);
             }
 
             // hint banner
             Rectangle hr = HintRect();
-            Theme.FillRound(g, hr, hr.Height / 2f, Color.FromArgb(240, 31, 31, 31), Theme.Line);
+            Theme.FillRound(g, hr, hr.Height / 2f, Color.FromArgb(240, 14, 18, 34), Theme.Line);
             string icon = ForRecord ? "record" : mode == "color" ? "picker" : mode == "text" ? "textscan" : Theme.ModeIcon(mode);
             float isz = Theme.D(18);
             Theme.Icon(g, icon, new RectangleF(hr.X + Theme.D(16), hr.Y + (hr.Height - isz) / 2f, isz, isz), Theme.Accent, 1.7f);
@@ -869,7 +869,7 @@ namespace Sozin
             Rectangle lr = LoupeRect();
             Point c = ToClient(cursor);
             int box = LoupePx * Zoom;
-            Theme.FillRound(g, lr, Theme.D(8), Color.FromArgb(245, 31, 31, 31), Theme.Line);
+            Theme.FillRound(g, lr, Theme.D(8), Color.FromArgb(245, 14, 18, 34), Theme.Line);
             Rectangle zr = new Rectangle(lr.X + 4, lr.Y + 4, box, box);
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;

@@ -141,7 +141,7 @@ namespace Sozin
         public void Paint(Graphics g)
         {
             Theme.Hq(g);
-            Color selFill = Color.FromArgb(105, 255, 153, 0), selEdge = Color.FromArgb(210, 255, 153, 0);
+            Color selFill = Color.FromArgb(105, 122, 116, 255), selEdge = Color.FromArgb(210, 122, 116, 255);
             for (int i = 0; i < Words.Count; i++)
             {
                 Rectangle r = WordRect(i);
@@ -150,7 +150,7 @@ namespace Sozin
             }
             if (dragKind == "box" && !boxRect.IsEmpty)
             {
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 255, 153, 0))) g.FillRectangle(b, boxRect);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 122, 116, 255))) g.FillRectangle(b, boxRect);
                 using (Pen p = new Pen(Theme.Accent, 1.5f)) { p.DashPattern = new[] { 4f, 3f }; g.DrawRectangle(p, boxRect); }
             }
         }

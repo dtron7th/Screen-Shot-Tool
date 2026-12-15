@@ -210,7 +210,7 @@ namespace Sozin
                 {
                     string rep = s;
                     ToolStripMenuItem it = DarkMenu.Item(m, rep, null, delegate { Replace(hit.Start, hit.Length, rep); });
-                    it.Font = Theme.UiSemi(10f);
+                    it.Font = new Font("Segoe UI Semibold", 10f);
                 }
                 m.Items.Add(new ToolStripSeparator());
                 DarkMenu.Item(m, "Add \"" + word + "\" to dictionary", "check", delegate { SpellCheck.Add(word); Refresh_(); });

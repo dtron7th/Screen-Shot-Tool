@@ -698,7 +698,7 @@ namespace Sozin
             m.Items.Clear();
             if (forTray)
             {
-                DarkMenu.Item(m, "Open capture panel", "camera", delegate { ShowPanel(); }).Font = Theme.UiSemi(10f);
+                DarkMenu.Item(m, "Open capture panel", "camera", delegate { ShowPanel(); }).Font = new Font("Segoe UI Semibold", 10f);
                 DarkMenu.Item(m, "Screenshot (whole screen)", "monitor", delegate { Screenshot(); });
                 DarkMenu.Item(m, "Snip — " + Theme.ModeName(Mode), Theme.ModeIcon(Mode), delegate { Snip(Mode); });
                 if (rec.Active) DarkMenu.Item(m, rec.Paused ? "Resume recording" : "Pause recording", rec.Paused ? "record" : "stop", delegate { PauseResumeRecording(); });
