@@ -2,6 +2,9 @@
 
 A Print Screen capture app for Windows, in the Sozin UI look shared by all the Sozin apps (see-through glass, Geist type, indigo highlights).
 
+## Android tablet version
+The `Android/` folder holds the tablet app (APK). GitHub builds it automatically and puts it on the **Releases** page as `android-v…`. See [Android/README.md](Android/README.md) for installing and updating it.
+
 ## First run
 
 1. Double-click **Snippet Tool.exe** (or `Start.bat`).

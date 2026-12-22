@@ -1,0 +1,74 @@
+# Builds the Android app (Android/ folder) on every push that changes it, and publishes the APK as a GitHub Release
+# tagged android-v<versionName>. The tablet app updates itself from these releases.
+# To ship a new version: raise versionCode and versionName in Android/version.properties, then push.
+name: Android APK
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['Android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Read the version
+        id: ver
+        run: |
+          name=$(grep '^versionName=' Android/version.properties | cut -d= -f2 | tr -d '\r ')
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Building version $name"
+
+      - name: Load the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::The signing key is missing. Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets (see Android/README.md), then run this again."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sozin-release.keystore"
+
+      - name: Build the APK
+        env:
+          SIGNING_KEYSTORE_FILE: ${{ runner.temp }}/sozin-release.keystore
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_ALIAS: sozin
+        run: gradle -p Android assembleRelease --no-daemon --stacktrace
+
+      - name: Name the APK
+        run: cp Android/app/build/outputs/apk/release/app-release.apk "Sozin-Snippet-Tool-${{ steps.ver.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sozin-Snippet-Tool-${{ steps.ver.outputs.name }}
+          path: Sozin-Snippet-Tool-${{ steps.ver.outputs.name }}.apk
+
+      - name: Publish the release (only when the version is new)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-v${{ steps.ver.outputs.name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists - raise versionName in Android/version.properties to publish a new one."
+          else
+            gh release create "$tag" "Sozin-Snippet-Tool-${{ steps.ver.outputs.name }}.apk" \
+              --title "Sozin Snippet Tool for Android ${{ steps.ver.outputs.name }}" \
+              --notes "Android tablet app. Download the APK below on your tablet and open it to install. Installed copies update themselves." \
+              --latest=false
+          fi
