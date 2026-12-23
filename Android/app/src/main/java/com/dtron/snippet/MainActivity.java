@@ -86,6 +86,9 @@ public final class MainActivity extends Activity {
             Intent i = new Intent(this, CaptureService.class).setAction(on ? CaptureService.ACT_RIBBON : CaptureService.ACT_HIDE);
             startForegroundService(i);
         });
+        toggle("Thin ribbon bar", "One slim row along the top, like the Windows thin bar. Off: the bigger Capture panel", "thin", true, on -> {
+            if (CaptureService.running != null) CaptureService.running.relayoutRibbon();
+        });
         toggle("Edit or Close after screenshots", "Also when you take one with the tablet's own buttons", "watch", true, on -> startForegroundService(new Intent(this, CaptureService.class).setAction(CaptureService.ACT_RIBBON)));
         toggle("Record the microphone", "Adds your voice to screen recordings", "mic", true, on -> { if (on) askMic(); });
 

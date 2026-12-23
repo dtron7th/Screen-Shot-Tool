@@ -359,6 +359,21 @@ public final class CaptureService extends Service {
 
     boolean canOverlay() { return Settings.canDrawOverlays(this); }
     boolean pinned() { return Store.flag(this, "pinned", false); }
+    /** Thin bar (default, like the Windows thin bar along the top) or the bigger Game Bar panel. */
+    boolean thin() { return Store.flag(this, "thin", true); }
+    String kx() { return thin() ? "tx" : "rx"; }
+    String ky() { return thin() ? "ty" : "ry"; }
+    int statusBar() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+    }
+
+    /** Settings changed (thin / panel): redraw it in place, at that layout's own spot. */
+    void relayoutRibbon() {
+        if (ribbon == null) return;
+        hideRibbon(false);
+        showRibbon();
+    }
     String area() { return Store.str(this, "area", "full"); }
     int dp(float v) { return Ui.dp(this, v); }
 
@@ -389,15 +404,19 @@ public final class CaptureService extends Service {
                 return false;
             });
             buildRibbon();
-            ribbonLp.x = Store.num(this, "rx", -1);
-            ribbonLp.y = Store.num(this, "ry", -1);
+            ribbonLp.x = Store.num(this, kx(), -1);
+            ribbonLp.y = Store.num(this, ky(), -1);
             if (ribbonLp.x < 0) ribbonLp.x = 0;
             ribbon.setAlpha(0f);
             try { wm.addView(ribbon, ribbonLp); } catch (Exception e) { ribbon = null; return; }
-            final boolean first = Store.num(this, "rx", -1) < 0;
+            final boolean first = Store.num(this, kx(), -1) < 0;
             ribbon.post(() -> {
                 if (ribbon == null) return;
-                if (first) { screenSize(); ribbonLp.x = (capW - ribbon.getWidth()) / 2; ribbonLp.y = capH / 9; }
+                if (first) {   // thin bar: top middle of the screen, like Windows; panel: a little lower
+                    screenSize();
+                    ribbonLp.x = (capW - ribbon.getWidth()) / 2;
+                    ribbonLp.y = thin() ? statusBar() + dp(6) : capH / 9;
+                }
                 keepRibbonOnScreen();
                 animateIn();
             });
@@ -459,6 +478,7 @@ public final class CaptureService extends Service {
     /** Header (title, pin, close) · body (the tools, or timer · pause · stop) · footer. */
     void buildRibbon() {
         if (ribbon == null) return;
+        if (thin()) { buildThin(); return; }
         boolean rec = recorder != null;
         ribbon.removeAllViews();
         android.graphics.drawable.GradientDrawable bg = Ui.round(0xF21C1C1C, dp(18));
@@ -467,7 +487,8 @@ public final class CaptureService extends Service {
         ribbon.setElevation(dp(14));
         ribbon.setClipToOutline(true);
 
-        // ---- header ----
+        // ---- header (left: title · right: pin, close) ----
+        android.widget.FrameLayout headBox = new android.widget.FrameLayout(this);
         LinearLayout head = row();
         head.setPadding(dp(16), dp(8), dp(6), dp(2));
         ImageView ti = new ImageView(this);
@@ -480,14 +501,17 @@ public final class CaptureService extends Service {
             TextView k = Ui.label(this, "   " + KeyService.name(this), 11, Ui.MUTED, false);
             head.addView(k);
         }
-        head.addView(new View(this), new LinearLayout.LayoutParams(dp(24), 1, 1f));
+        head.addView(gap(110));
+        LinearLayout headR = row();
         final boolean pin = pinned();
         View pinB = Ui.iconButton(this, pin ? "pinned" : "pin", 38, pin ? "Unpin" : "Pin (keep open)", v -> { Store.setFlag(this, "pinned", !pinned()); buildRibbon(); });
         if (pin) ((Ui.IconDrawable) pinB.getForeground()).color = Ui.ACCENT;
-        head.addView(pinB);
-        head.addView(Ui.iconButton(this, "x", 38, "Close", v -> hideRibbon(true)));
-        dragWith(head);
-        ribbon.addView(head);
+        headR.addView(pinB);
+        headR.addView(Ui.iconButton(this, "x", 38, "Close", v -> hideRibbon(true)));
+        headBox.addView(head, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
+        headBox.addView(headR, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        dragWith(headBox);
+        ribbon.addView(headBox, new LinearLayout.LayoutParams(-1, -2));
 
         // ---- body ----
         LinearLayout body = row();
@@ -541,8 +565,9 @@ public final class CaptureService extends Service {
         View line = new View(this);
         line.setBackgroundColor(0x1FFFFFFF);
         ribbon.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        android.widget.FrameLayout footBox = new android.widget.FrameLayout(this);
+        footBox.setPadding(dp(6), dp(4), dp(8), dp(6));
         LinearLayout foot = row();
-        foot.setPadding(dp(6), dp(4), dp(8), dp(6));
         LinearLayout caps = row();
         caps.setPadding(dp(10), dp(6), dp(14), dp(6));
         caps.setBackground(Ui.pressable(0, Ui.HOVER, dp(10)));
@@ -553,8 +578,7 @@ public final class CaptureService extends Service {
         ct.setPadding(dp(10), 0, 0, 0);
         caps.addView(ct);
         caps.setOnClickListener(v -> { if (!pinned() && recorder == null) hideRibbon(false); openCaptures(); });
-        foot.addView(caps);
-        foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        footBox.addView(caps, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         final boolean mic = Store.flag(this, "mic", true);
         View micB = Ui.iconButton(this, mic ? "mic" : "micoff", 38, mic ? "Microphone is on for recordings" : "Microphone is off for recordings", v -> {
             Store.setFlag(this, "mic", !Store.flag(this, "mic", true));
@@ -568,7 +592,162 @@ public final class CaptureService extends Service {
             if (!pinned() && recorder == null) hideRibbon(false);
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }));
-        ribbon.addView(foot);
+        footBox.addView(foot, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
+        ribbon.addView(footBox, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+
+    // ---------------- the thin bar (Windows "thin bar": one slim row of icon buttons along the top) ----------------
+    void buildThin() {
+        boolean rec = recorder != null;
+        ribbon.removeAllViews();
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0xF21C1C1C, dp(12));
+        bg.setStroke(Math.max(1, dp(1)), 0x30FFFFFF);
+        ribbon.setBackground(bg);
+        ribbon.setElevation(dp(12));
+        ribbon.setClipToOutline(true);
+        LinearLayout bar = row();
+        bar.setPadding(dp(6), dp(5), dp(6), dp(5));
+
+        View logo = tb("logo", "Sozin Snippet Tool — drag to move", null);
+        ((Ui.IconDrawable) logo.getForeground()).color = Ui.TEXT;
+        bar.addView(logo);
+        dragWith(logo);
+        bar.addView(tsep());
+        if (rec) {
+            View dot = new View(this);
+            dot.setTag("dot");
+            dot.setBackground(Ui.round(recPaused ? Ui.ACCENT : Ui.REC, dp(5)));
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(10), dp(10));
+            dl.leftMargin = dp(6);
+            bar.addView(dot, dl);
+            TextView t = Ui.label(this, "00:00", 15, Ui.TEXT, true);
+            t.setTag("timer");
+            t.setSingleLine(true);
+            t.setPadding(dp(10), 0, 0, 0);
+            bar.addView(t);
+            TextView st = Ui.label(this, recPaused ? "Paused" : "Recording", 12, Ui.MUTED, false);
+            st.setTag("state");
+            st.setSingleLine(true);
+            st.setPadding(dp(8), 0, dp(10), 0);
+            st.setMinWidth(dp(84));
+            bar.addView(st);
+            bar.addView(tsep());
+            bar.addView(tb(recPaused ? "play" : "pause", recPaused ? "Resume recording" : "Pause recording", v -> pauseResume()));
+            bar.addView(tgap());
+            View stop = tb("stop", "Stop and save the recording", v -> stopRecording(true));
+            stop.setBackground(Ui.pressable(Ui.REC, 0xFFF0283A, dp(8)));
+            bar.addView(stop);
+            bar.addView(tsep());
+            View micI = tb(recMic ? "mic" : "micoff", recMic ? "Recording the microphone" : "Microphone off", null);
+            if (!recMic) ((Ui.IconDrawable) micI.getForeground()).color = Ui.MUTED;
+            bar.addView(micI);
+            if (KeyService.isOn()) {
+                TextView h = Ui.label(this, KeyService.name(this) + " hides this", 11, Ui.MUTED, false);
+                h.setSingleLine(true);
+                h.setPadding(dp(6), 0, dp(8), 0);
+                bar.addView(h);
+            }
+            ui.removeCallbacks(tick);
+            ui.post(tick);
+        } else {
+            bar.addView(tb("camera", "Take a screenshot of the whole screen", v -> act(ACT_SHOT)));
+            bar.addView(tgap());
+            bar.addView(tb("record", "Record the screen", v -> act(ACT_RECORD)));
+            bar.addView(tsep());
+            bar.addView(thinPill());
+            bar.addView(tsep());
+            bar.addView(tb("picker", "Color picker — touch any pixel on screen", v -> act(ACT_COLOR)));
+            bar.addView(tgap());
+            bar.addView(tb("textscan", "Text extractor — copy text from anywhere on screen", v -> act(ACT_TEXT)));
+            bar.addView(tgap());
+            bar.addView(tb("pen", "Open the snippet editor", v -> { if (!pinned()) hideRibbon(false); openEditor(Store.shotUri); }));
+            bar.addView(tsep());
+            bar.addView(tb("folder", "See my captures", v -> { if (!pinned()) hideRibbon(false); openCaptures(); }));
+            bar.addView(tgap());
+            final boolean mic = Store.flag(this, "mic", true);
+            View micB = tb(mic ? "mic" : "micoff", mic ? "Microphone is ON for recordings (tap to turn off)" : "Microphone is OFF for recordings (tap to turn on)", v -> {
+                Store.setFlag(this, "mic", !Store.flag(this, "mic", true));
+                if (Store.flag(this, "mic", true) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                    toast("Allow the microphone in the app first");
+                buildRibbon();
+            });
+            if (!mic) ((Ui.IconDrawable) micB.getForeground()).color = Ui.MUTED;
+            bar.addView(micB);
+            bar.addView(tgap());
+            bar.addView(tb("gear", "Settings", v -> {
+                if (!pinned()) hideRibbon(false);
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }));
+            bar.addView(tgap());
+            final boolean pin = pinned();
+            View pinB = tb(pin ? "pinned" : "pin", pin ? "Unpin" : "Pin (keep open)", v -> { Store.setFlag(this, "pinned", !pinned()); buildRibbon(); });
+            if (pin) ((Ui.IconDrawable) pinB.getForeground()).color = Ui.ACCENT;
+            bar.addView(pinB);
+            bar.addView(tgap());
+            bar.addView(tb("x", "Close", v -> hideRibbon(true)));
+        }
+        ribbon.addView(bar);
+    }
+
+    /** Thin-bar button: 34dp, icon only; long-press (or hover with a mouse) shows what it does. */
+    View tb(String icon, String tip, View.OnClickListener click) {
+        View b = new View(this);
+        b.setBackground(Ui.pressable(0x00000000, Ui.HOVER, dp(8)));
+        b.setForeground(new Ui.IconDrawable(icon, Ui.TEXT, "record".equals(icon) ? 0.68f : 0.6f));
+        b.setContentDescription(tip);
+        if (Build.VERSION.SDK_INT >= 26) b.setTooltipText(tip);
+        if (click != null) b.setOnClickListener(click);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
+        return b;
+    }
+
+    View tgap() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(dp(4), 1)); return v; }
+
+    View tsep() {
+        View s = new View(this);
+        s.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(22));
+        l.leftMargin = dp(7); l.rightMargin = dp(7);
+        s.setLayoutParams(l);
+        return s;
+    }
+
+    /** Thin-bar snip pill: area icon + name (tap to snip) and ▾ for the area menu. */
+    View thinPill() {
+        final LinearLayout pill = row();
+        android.graphics.drawable.GradientDrawable pbg = Ui.round(Ui.CIRCLE, dp(8));
+        pbg.setStroke(Math.max(1, dp(1)), Ui.LINE);
+        pill.setBackground(pbg);
+        pill.setClipToOutline(true);
+        boolean full = "full".equals(area());
+        LinearLayout main = row();
+        main.setPadding(dp(10), 0, dp(8), 0);
+        main.setBackground(Ui.pressable(0, Ui.HOVER, 0));
+        ImageView mi = new ImageView(this);
+        mi.setImageDrawable(new Ui.IconDrawable(full ? "full" : "rect", Ui.TEXT, 0.92f));
+        main.addView(mi, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView mt = Ui.label(this, full ? "Full screen" : "Free select", 13, Ui.TEXT, false);
+        mt.setSingleLine(true);
+        mt.setPadding(dp(8), 0, 0, 0);
+        main.addView(mt);
+        main.setOnClickListener(v -> act(ACT_SNIP));
+        main.setContentDescription("Snip: " + (full ? "Full screen" : "Free select"));
+        if (Build.VERSION.SDK_INT >= 26) main.setTooltipText("Snip: " + (full ? "Full screen" : "Free select") + "   (use ▾ to change the area)");
+        pill.addView(main, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        View div = new View(this);
+        div.setBackgroundColor(Ui.LINE);
+        pill.addView(div, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(18)));
+        View chev = new View(this);
+        chev.setBackground(Ui.pressable(0, Ui.HOVER, 0));
+        chev.setForeground(new Ui.IconDrawable("chevron", Ui.TEXT, 0.55f));
+        chev.setContentDescription("Choose the snipping area");
+        if (Build.VERSION.SDK_INT >= 26) chev.setTooltipText("Choose the snipping area");
+        chev.setOnClickListener(v -> showAreaMenu(pill));
+        pill.addView(chev, new LinearLayout.LayoutParams(dp(30), LinearLayout.LayoutParams.MATCH_PARENT));
+        pill.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)));
+        main.setMinimumWidth(dp(145));
+        return pill;
     }
 
     /** A ribbon tool: closes the ribbon (unless pinned) and runs it. */
@@ -600,7 +779,9 @@ public final class CaptureService extends Service {
         TextView t = Ui.label(this, caption, 11.5f, live ? 0xFFE8E8E8 : Ui.MUTED, false);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(86), LinearLayout.LayoutParams.WRAP_CONTENT);
+        t.setMinWidth(dp(80));
+        t.setPadding(dp(4), 0, dp(4), 0);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tl.topMargin = dp(8);
         col.addView(t, tl);
         return col;
@@ -624,6 +805,7 @@ public final class CaptureService extends Service {
         mi.setImageDrawable(new Ui.IconDrawable(full ? "full" : "rect", Ui.TEXT, 0.92f));
         main.addView(mi, new LinearLayout.LayoutParams(dp(22), dp(22)));
         TextView mt = Ui.label(this, full ? "Full screen" : "Free select", 14, Ui.TEXT, false);
+        mt.setSingleLine(true);
         mt.setPadding(dp(12), 0, 0, 0);
         main.addView(mt);
         main.setOnClickListener(v -> act(ACT_SNIP));
@@ -727,7 +909,7 @@ public final class CaptureService extends Service {
                         return true;
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
                         keepRibbonOnScreen();
-                        Store.setNum(CaptureService.this, "rx", ribbonLp.x); Store.setNum(CaptureService.this, "ry", ribbonLp.y);
+                        Store.setNum(CaptureService.this, kx(), ribbonLp.x); Store.setNum(CaptureService.this, ky(), ribbonLp.y);
                         return true;
                 }
                 return false;
