@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="key_service_summary">Fn+F1 opens the Capture ribbon</string>
+    <string name="key_service_desc">Lets Sozin Snippet Tool open its Capture ribbon when you press Fn+F1 (or the key you choose) on a keyboard, in any app, and take screenshots without asking each time. It only watches for that one key and does not read what is on your screen or what you type.</string>
+</resources>

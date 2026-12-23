@@ -138,9 +138,12 @@ final class Ui {
                 case "play": p.moveTo(8.5f, 5.8f); p.lineTo(18.5f, 12); p.lineTo(8.5f, 18.2f); p.close(); c.drawPath(p, f); break;
                 case "full": corners(c, s, 4, 4, 20, 20); break;
                 case "rect": s.setPathEffect(new android.graphics.DashPathEffect(new float[]{2.5f, 2f}, 0)); c.drawRect(4, 6, 20, 18, s); break;
-                case "picker":
-                    p.moveTo(14.5f, 5.5f); p.lineTo(18.5f, 9.5f); p.lineTo(9, 19); p.lineTo(5, 19); p.lineTo(5, 15); p.close(); c.drawPath(p, s);
-                    c.drawLine(13, 7, 17, 11, s); break;
+                case "picker":   // eyedropper: bulb at the top right, glass tube down to the tip
+                    c.save(); c.rotate(45, 12, 12);
+                    c.drawRoundRect(new RectF(9.2f, 1.8f, 14.8f, 7.2f), 2.6f, 2.6f, s);
+                    c.drawLine(7.5f, 8.2f, 16.5f, 8.2f, s);
+                    p.moveTo(10, 8.2f); p.lineTo(10, 18.5f); p.lineTo(12, 21.5f); p.lineTo(14, 18.5f); p.lineTo(14, 8.2f); c.drawPath(p, s);
+                    c.restore(); break;
                 case "textscan":
                     corners(c, s, 3.5f, 3.5f, 20.5f, 20.5f);
                     c.drawLine(8, 8.5f, 16, 8.5f, s); c.drawLine(12, 8.5f, 12, 16, s); break;
@@ -174,6 +177,12 @@ final class Ui {
                 case "mic": c.drawRoundRect(new RectF(9, 3, 15, 14), 3, 3, s); p.moveTo(6, 11); p.cubicTo(6, 18, 18, 18, 18, 11); c.drawPath(p, s); c.drawLine(12, 17, 12, 21, s); break;
                 case "micoff": draw(c, "mic", color); c.drawLine(4, 4, 20, 20, s); break;
                 case "rotate": c.drawArc(new RectF(5, 5, 19, 19), -60, 270, false, s); p.moveTo(16.5f, 3.5f); p.lineTo(17, 7.5f); p.lineTo(13, 8); c.drawPath(p, s); break;
+                case "pin": p.moveTo(9, 4); p.lineTo(15, 4); p.lineTo(14, 10); p.lineTo(17, 13); p.lineTo(7, 13); p.lineTo(10, 10); p.close(); c.drawPath(p, s); c.drawLine(12, 13, 12, 20, s); break;
+                case "pinned": f.setColor(color); p.moveTo(9, 4); p.lineTo(15, 4); p.lineTo(14, 10); p.lineTo(17, 13); p.lineTo(7, 13); p.lineTo(10, 10); p.close(); c.drawPath(p, f); c.drawLine(12, 13, 12, 20, s); break;
+                case "chevron": p.moveTo(7, 10); p.lineTo(12, 15); p.lineTo(17, 10); c.drawPath(p, s); break;
+                case "keyboard": c.drawRoundRect(new RectF(2.5f, 6, 21.5f, 18), 2.5f, 2.5f, s);
+                    for (int i = 0; i < 4; i++) { c.drawCircle(6.5f + i * 3.7f, 9.8f, 0.9f, f); c.drawCircle(6.5f + i * 3.7f, 12.6f, 0.9f, f); }
+                    c.drawLine(8, 15.4f, 16, 15.4f, s); break;
                 case "logo": corners(c, s, 4, 4, 20, 20); f.setColor(ACCENT); c.drawCircle(12, 12, 2.6f, f); break;
                 default: c.drawCircle(12, 12, 6, s);
             }

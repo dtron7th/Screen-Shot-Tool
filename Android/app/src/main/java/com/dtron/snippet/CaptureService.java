@@ -48,14 +48,15 @@ import java.io.File;
 import java.nio.ByteBuffer;
 
 /**
- * The floating capture ribbon and everything it does: screenshots, screen recording (with Pause / Stop), and the
+ * The Capture ribbon (same layout as the Windows app) and everything it does: screenshots, screen recording (with Pause / Stop), and the
  * Edit / Close prompt after every screenshot — including ones taken with the tablet's own Power + Volume-down.
  * Runs as a foreground service so the ribbon can float over other apps.
  */
 public final class CaptureService extends Service {
     static final String ACT_RIBBON = "ribbon", ACT_PROJECTION = "projection", ACT_SHOT = "shot", ACT_RECORD = "record",
             ACT_COLOR = "color", ACT_TEXT = "text", ACT_PAUSE = "pause", ACT_STOP_REC = "stoprec", ACT_PROMPT = "prompt",
-            ACT_QUIT = "quit", ACT_HIDE = "hide", ACT_SNIP = "snip";
+            ACT_QUIT = "quit", ACT_HIDE = "hide", ACT_SNIP = "snip",
+            ACT_FREE = "free", ACT_TOGGLE = "toggle", ACT_OPEN = "open";
     static final String CH = "capture";
     static final int NOTE = 11;
 
@@ -124,16 +125,18 @@ public final class CaptureService extends Service {
                 String then = i.getStringExtra(ProjectionActivity.EXTRA_THEN);
                 if (then != null) ui.postDelayed(() -> run(then), 350);
                 break;
-            case ACT_SHOT: case ACT_SNIP: case ACT_RECORD: case ACT_COLOR: case ACT_TEXT:
+            case ACT_SHOT: case ACT_SNIP: case ACT_FREE: case ACT_RECORD: case ACT_COLOR: case ACT_TEXT:
                 run(a); break;
             case ACT_PAUSE: pauseResume(); break;
             case ACT_STOP_REC: stopRecording(true); break;
             case ACT_PROMPT:
                 showPrompt(Uri.parse(i.getStringExtra("uri")), i.getStringExtra("title")); break;
-            case ACT_HIDE: removeRibbon(); Store.setFlag(this, "ribbon", false); break;
+            case ACT_TOGGLE: toggleRibbon(); break;
+            case ACT_OPEN: showRibbon(); break;
+            case ACT_HIDE: Store.setFlag(this, "ribbon", false); updateBubble(); break;
             case ACT_QUIT: stopSelf(); return START_NOT_STICKY;
             default:
-                if (Store.flag(this, "ribbon", true)) showRibbon();
+                updateBubble();
         }
         return START_STICKY;
     }
@@ -142,6 +145,7 @@ public final class CaptureService extends Service {
         super.onConfigurationChanged(c);
         if (projection != null && recorder == null) ui.postDelayed(this::setupDisplay, 400);   // turned the tablet: match the new size
         if (ribbon != null) ui.postDelayed(this::keepRibbonOnScreen, 300);
+        if (bubble != null) { removeBubble(); ui.postDelayed(this::updateBubble, 300); }
     }
 
     void goForeground(boolean capture, boolean mic) {
@@ -149,9 +153,10 @@ public final class CaptureService extends Service {
         Notification.Builder b = new Notification.Builder(this, CH)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentTitle(recorder != null ? "Recording the screen" : "Sozin Snippet Tool")
-                .setContentText(recorder != null ? "Stop or pause from the recording ribbon" : "Ribbon ready · tap to open")
+                .setContentText(recorder != null ? "Stop or pause from the recording ribbon" : KeyService.isOn() ? KeyService.name(this) + " opens the Capture ribbon" : "Tap Ribbon to open the Capture ribbon")
                 .setOngoing(true)
                 .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE))
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_crop), "Ribbon", svc(ACT_TOGGLE, 5)).build())
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_camera), "Screenshot", svc(ACT_SHOT, 2)).build());
         if (recorder != null) b.addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "Stop", svc(ACT_STOP_REC, 3)).build());
         b.addAction(new Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Quit", svc(ACT_QUIT, 4)).build());
@@ -208,6 +213,21 @@ public final class CaptureService extends Service {
     /** Runs a ribbon action; asks for screen-capture permission first if this session doesn't have it yet. */
     void run(String what) {
         if (ACT_RECORD.equals(what) && recorder != null) { stopRecording(true); return; }
+        if (!ACT_RECORD.equals(what) && KeyService.canShoot()) {
+            // the keyboard-shortcut service can take screenshots itself: no "start recording" prompt needed
+            checkUpdates();
+            setOverlaysVisible(false);
+            ui.postDelayed(() -> {
+                KeyService ks = KeyService.on;
+                if (ks == null) { setOverlaysVisible(true); runWithProjection(what); return; }
+                ks.shoot(b -> { setOverlaysVisible(true); if (b == null) runWithProjection(what); else handleShot(what, b); });
+            }, 260);
+            return;
+        }
+        runWithProjection(what);
+    }
+
+    void runWithProjection(String what) {
         if (projection == null) {
             startActivity(new Intent(this, ProjectionActivity.class).putExtra(ProjectionActivity.EXTRA_THEN, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return;
@@ -224,18 +244,23 @@ public final class CaptureService extends Service {
             Bitmap b = latestFrame(0);
             setOverlaysVisible(true);
             if (b == null) { toast("Couldn't capture the screen"); return; }
-            Store.shot = b;
-            String area = Store.str(this, "area", "full");
-            if (ACT_SHOT.equals(what) && "full".equals(area)) {
-                Uri u = Store.savePicture(this, b, "Screenshot " + Store.stamp());
-                Store.shotUri = u;
-                if (u != null) showPrompt(u, "Screenshot saved");
-                return;
-            }
-            Intent s = new Intent(this, SnipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            s.putExtra("mode", ACT_SHOT.equals(what) || ACT_SNIP.equals(what) ? "rect" : what);
-            startActivity(s);
+            handleShot(what, b);
         }, 260);
+    }
+
+    /** Screenshot (whole screen) saves at once and shows Edit / Close; the snip pill follows the snipping area. */
+    void handleShot(String what, Bitmap b) {
+        Store.shot = b;
+        boolean full = ACT_SHOT.equals(what) || (ACT_SNIP.equals(what) && "full".equals(area()));
+        if (full) {
+            Uri u = Store.savePicture(this, b, "Screenshot " + Store.stamp());
+            Store.shotUri = u;
+            if (u != null) showPrompt(u, "Screenshot saved"); else toast("Couldn't save the screenshot");
+            return;
+        }
+        Intent s = new Intent(this, SnipActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        s.putExtra("mode", ACT_SNIP.equals(what) || ACT_FREE.equals(what) ? "rect" : what);
+        startActivity(s);
     }
 
     Bitmap latestFrame(int tries) {
@@ -325,8 +350,17 @@ public final class CaptureService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    // ---------------- the floating ribbon ----------------
+    // ---------------- the Capture ribbon (laid out like the Windows app) and the floating button ----------------
+    static final int CORAL = 0xFFFF6B5B;
+    View bubble;
+    WindowManager.LayoutParams bubbleLp;
+    boolean ribbonShown;
+    android.widget.PopupWindow areaMenu;
+
     boolean canOverlay() { return Settings.canDrawOverlays(this); }
+    boolean pinned() { return Store.flag(this, "pinned", false); }
+    String area() { return Store.str(this, "area", "full"); }
+    int dp(float v) { return Ui.dp(this, v); }
 
     WindowManager.LayoutParams overlayParams(int w, int h) {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -335,31 +369,75 @@ public final class CaptureService extends Service {
         return lp;
     }
 
+    /** Fn+F1, the floating button and the notification all land here. */
+    void toggleRibbon() { if (ribbon != null && ribbonShown) hideRibbon(true); else showRibbon(); }
+
     void showRibbon() {
-        if (!canOverlay()) return;
+        if (!canOverlay()) {
+            toast("Allow \"Display over other apps\" for the ribbon");
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
         if (ribbon == null) {
             ribbon = new LinearLayout(this);
-            ribbon.setOrientation(LinearLayout.HORIZONTAL);
-            ribbon.setGravity(Gravity.CENTER_VERTICAL);
-            int p = Ui.dp(this, 8);
-            ribbon.setPadding(p, p, p, p);
-            ribbon.setBackground(Ui.round(0xF0202020, Ui.dp(this, 16)));
-            ribbon.setElevation(Ui.dp(this, 8));
+            ribbon.setOrientation(LinearLayout.VERTICAL);
             ribbonLp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            ribbonLp.x = Store.num(this, "rx", Ui.dp(this, 24));
-            ribbonLp.y = Store.num(this, "ry", Ui.dp(this, 80));
-            ribbonRecording(recorder != null);
-            wm.addView(ribbon, ribbonLp);
-        } else ribbon.setVisibility(View.VISIBLE);
+            ribbonLp.flags |= WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+            ribbon.setOnTouchListener((v, e) -> {
+                // a tap anywhere else closes it, like the Windows ribbon (not when pinned or recording)
+                if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && areaMenu == null && !pinned() && recorder == null) hideRibbon(true);
+                return false;
+            });
+            buildRibbon();
+            ribbonLp.x = Store.num(this, "rx", -1);
+            ribbonLp.y = Store.num(this, "ry", -1);
+            if (ribbonLp.x < 0) ribbonLp.x = 0;
+            ribbon.setAlpha(0f);
+            try { wm.addView(ribbon, ribbonLp); } catch (Exception e) { ribbon = null; return; }
+            final boolean first = Store.num(this, "rx", -1) < 0;
+            ribbon.post(() -> {
+                if (ribbon == null) return;
+                if (first) { screenSize(); ribbonLp.x = (capW - ribbon.getWidth()) / 2; ribbonLp.y = capH / 9; }
+                keepRibbonOnScreen();
+                animateIn();
+            });
+        } else { buildRibbon(); ribbon.setVisibility(View.VISIBLE); animateIn(); }
+        ribbonShown = true;
+        updateBubble();
     }
 
-    void removeRibbon() {
-        if (ribbon != null) { try { wm.removeView(ribbon); } catch (Exception ignored) { } ribbon = null; }
+    void animateIn() {
+        ribbon.setAlpha(0f); ribbon.setScaleX(0.94f); ribbon.setScaleY(0.94f);
+        ribbon.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(Ui.EASE).start();
     }
+
+    void hideRibbon(boolean animate) {
+        if (areaMenu != null) { areaMenu.dismiss(); areaMenu = null; }
+        ribbonShown = false;
+        final View r = ribbon;
+        ribbon = null;
+        if (r != null) {
+            Runnable gone = () -> { try { wm.removeView(r); } catch (Exception ignored) { } };
+            if (animate) r.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(160).withEndAction(gone).start();
+            else gone.run();
+        }
+        updateBubble();
+    }
+
+    void removeRibbon() { hideRibbon(false); removeBubble(); }
 
     void setOverlaysVisible(boolean v) {
+        if (areaMenu != null && !v) { areaMenu.dismiss(); areaMenu = null; }
         if (ribbon != null) ribbon.setVisibility(v ? View.VISIBLE : View.INVISIBLE);
+        if (bubble != null) bubble.setVisibility(v ? View.VISIBLE : View.INVISIBLE);
         if (prompt != null) prompt.setVisibility(v ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    /** Called when recording starts / stops / pauses: switch the ribbon between Capture and Recording. */
+    void ribbonRecording(boolean rec) {
+        if (rec && ribbon == null) { showRibbon(); return; }
+        if (!rec && ribbon != null && !pinned()) { hideRibbon(true); return; }
+        if (ribbon != null) buildRibbon();
     }
 
     final Runnable tick = new Runnable() {
@@ -368,60 +446,253 @@ public final class CaptureService extends Service {
             TextView t = ribbon.findViewWithTag("timer");
             if (t != null) {
                 long s = recordedMs() / 1000;
-                t.setText((recPaused ? "PAUSED  " : "REC  ") + (s >= 3600 ? (s / 3600) + ":" : "") + String.format("%02d:%02d", (s / 60) % 60, s % 60));
-                t.setTextColor(recPaused ? Ui.ACCENT : Ui.TEXT);
+                t.setText((s >= 3600 ? (s / 3600) + ":" : "") + String.format("%02d:%02d", (s / 60) % 60, s % 60));
             }
+            TextView st = ribbon.findViewWithTag("state");
+            if (st != null) { st.setText(recPaused ? "Paused" : "Recording"); st.setTextColor(recPaused ? Ui.ACCENT : Ui.MUTED); }
             View dot = ribbon.findViewWithTag("dot");
-            if (dot != null) dot.setAlpha(recPaused ? 1f : (SystemClock.elapsedRealtime() / 500) % 2 == 0 ? 1f : 0.35f);
+            if (dot != null) dot.setAlpha(recPaused ? 1f : (SystemClock.elapsedRealtime() / 500) % 2 == 0 ? 1f : 0.3f);
             ui.postDelayed(this, 500);
         }
     };
 
-    /** Fills the ribbon: the capture tools, or while recording the recording tools (timer · pause · stop). */
-    void ribbonRecording(boolean rec) {
+    /** Header (title, pin, close) · body (the tools, or timer · pause · stop) · footer. */
+    void buildRibbon() {
         if (ribbon == null) return;
+        boolean rec = recorder != null;
         ribbon.removeAllViews();
-        View grip = Ui.iconButton(this, "grip", 40, "Drag to move", null);
-        dragWith(grip);
-        ribbon.addView(grip);
-        int gap = Ui.dp(this, 6);
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0xF21C1C1C, dp(18));
+        bg.setStroke(Math.max(1, dp(1)), 0x30FFFFFF);
+        ribbon.setBackground(bg);
+        ribbon.setElevation(dp(14));
+        ribbon.setClipToOutline(true);
+
+        // ---- header ----
+        LinearLayout head = row();
+        head.setPadding(dp(16), dp(8), dp(6), dp(2));
+        ImageView ti = new ImageView(this);
+        ti.setImageDrawable(new Ui.IconDrawable(rec ? "record" : "camera", Ui.TEXT, 0.9f));
+        head.addView(ti, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView title = Ui.label(this, rec ? "Recording" : "Capture", 14, Ui.TEXT, true);
+        title.setPadding(dp(10), 0, 0, 0);
+        head.addView(title);
+        if (KeyService.isOn()) {
+            TextView k = Ui.label(this, "   " + KeyService.name(this), 11, Ui.MUTED, false);
+            head.addView(k);
+        }
+        head.addView(new View(this), new LinearLayout.LayoutParams(dp(24), 1, 1f));
+        final boolean pin = pinned();
+        View pinB = Ui.iconButton(this, pin ? "pinned" : "pin", 38, pin ? "Unpin" : "Pin (keep open)", v -> { Store.setFlag(this, "pinned", !pinned()); buildRibbon(); });
+        if (pin) ((Ui.IconDrawable) pinB.getForeground()).color = Ui.ACCENT;
+        head.addView(pinB);
+        head.addView(Ui.iconButton(this, "x", 38, "Close", v -> hideRibbon(true)));
+        dragWith(head);
+        ribbon.addView(head);
+
+        // ---- body ----
+        LinearLayout body = row();
+        body.setPadding(dp(10), dp(12), dp(10), dp(14));
+        body.setGravity(Gravity.TOP);
         if (rec) {
+            LinearLayout timer = new LinearLayout(this);
+            timer.setOrientation(LinearLayout.VERTICAL);
+            timer.setMinimumWidth(dp(196));
+            LinearLayout tr = row();
             View dot = new View(this);
             dot.setTag("dot");
-            dot.setBackground(Ui.round(recPaused ? Ui.ACCENT : Ui.REC, Ui.dp(this, 6)));
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(Ui.dp(this, 12), Ui.dp(this, 12));
-            dl.leftMargin = gap; dl.rightMargin = gap;
-            ribbon.addView(dot, dl);
-            TextView t = Ui.label(this, "REC  00:00", 16, Ui.TEXT, true);
+            dot.setBackground(Ui.round(recPaused ? Ui.ACCENT : Ui.REC, dp(6)));
+            tr.addView(dot, new LinearLayout.LayoutParams(dp(12), dp(12)));
+            TextView t = Ui.label(this, "00:00", 30, Ui.TEXT, true);
             t.setTag("timer");
-            t.setMinWidth(Ui.dp(this, 120));
-            ribbon.addView(t);
-            ribbon.addView(sep());
-            ribbon.addView(Ui.circleButton(this, recPaused ? "play" : "pause", recPaused ? "Resume" : "Pause", 48, v -> pauseResume()), lp(gap));
-            LinearLayout stop = Ui.circleButton(this, "stop", "Stop", 48, v -> stopRecording(true));
-            stop.getChildAt(0).setBackground(Ui.pressable(Ui.REC, 0xFFF82838, Ui.dp(this, 24)));
-            ribbon.addView(stop, lp(gap));
-            ribbon.addView(sep());
-            ImageView mic = new ImageView(this);
-            mic.setImageDrawable(new Ui.IconDrawable(recMic ? "mic" : "micoff", recMic ? Ui.ACCENT : Ui.MUTED, 0.6f));
-            ribbon.addView(mic, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+            t.setPadding(dp(12), 0, 0, 0);
+            t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            tr.addView(t);
+            timer.addView(tr);
+            TextView st = Ui.label(this, recPaused ? "Paused" : "Recording", 12, Ui.MUTED, false);
+            st.setTag("state");
+            st.setPadding(dp(24), dp(2), 0, 0);
+            timer.addView(st);
+            TextView hint = Ui.label(this, KeyService.isOn() ? KeyService.name(this) + " hides this ribbon" : "", 11, Ui.MUTED, false);
+            hint.setPadding(dp(24), dp(6), 0, 0);
+            timer.addView(hint);
+            body.addView(timer);
+            body.addView(sep());
+            body.addView(square(recPaused ? "play" : "pause", recPaused ? "Resume" : "Pause", false, v -> pauseResume()));
+            body.addView(gap(2));
+            body.addView(square("stop", "Stop", true, v -> stopRecording(true)));
             ui.removeCallbacks(tick);
             ui.post(tick);
         } else {
-            ribbon.addView(Ui.circleButton(this, "camera", "Screenshot", 48, v -> run(ACT_SHOT)), lp(gap));
-            ribbon.addView(Ui.circleButton(this, "record", "Record", 48, v -> run(ACT_RECORD)), lp(gap));
-            ribbon.addView(sep());
-            final String area = Store.str(this, "area", "full");
-            ribbon.addView(Ui.circleButton(this, "full".equals(area) ? "full" : "rect", "full".equals(area) ? "Full screen" : "Free select", 48, v -> {
-                Store.setStr(this, "area", "full".equals(Store.str(this, "area", "full")) ? "rect" : "full");
-                ribbonRecording(false);
-            }), lp(gap));
-            ribbon.addView(sep());
-            ribbon.addView(Ui.circleButton(this, "picker", "Color", 48, v -> run(ACT_COLOR)), lp(gap));
-            ribbon.addView(Ui.circleButton(this, "textscan", "Text", 48, v -> run(ACT_TEXT)), lp(gap));
-            ribbon.addView(Ui.circleButton(this, "pen", "Editor", 48, v -> openEditor(Store.shotUri)), lp(gap));
-            ribbon.addView(sep());
-            ribbon.addView(Ui.iconButton(this, "x", 40, "Hide the ribbon (open the app to bring it back)", v -> { removeRibbon(); Store.setFlag(this, "ribbon", false); }));
+            body.addView(square("camera", "Screenshot", false, v -> act(ACT_SHOT)));
+            body.addView(gap(2));
+            body.addView(square("record", "Record", false, v -> act(ACT_RECORD)));
+            body.addView(sep());
+            body.addView(snipPill());
+            body.addView(sep());
+            body.addView(square("picker", "Color picker", false, v -> act(ACT_COLOR)));
+            body.addView(gap(2));
+            body.addView(square("textscan", "Text extractor", false, v -> act(ACT_TEXT)));
+            body.addView(gap(2));
+            body.addView(square("pen", "Editor", false, v -> { if (!pinned()) hideRibbon(false); openEditor(Store.shotUri); }));
+        }
+        ribbon.addView(body);
+
+        // ---- footer ----
+        View line = new View(this);
+        line.setBackgroundColor(0x1FFFFFFF);
+        ribbon.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        LinearLayout foot = row();
+        foot.setPadding(dp(6), dp(4), dp(8), dp(6));
+        LinearLayout caps = row();
+        caps.setPadding(dp(10), dp(6), dp(14), dp(6));
+        caps.setBackground(Ui.pressable(0, Ui.HOVER, dp(10)));
+        ImageView fi = new ImageView(this);
+        fi.setImageDrawable(new Ui.IconDrawable("folder", Ui.TEXT, 0.9f));
+        caps.addView(fi, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView ct = Ui.label(this, "See my captures", 13, Ui.TEXT, true);
+        ct.setPadding(dp(10), 0, 0, 0);
+        caps.addView(ct);
+        caps.setOnClickListener(v -> { if (!pinned() && recorder == null) hideRibbon(false); openCaptures(); });
+        foot.addView(caps);
+        foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        final boolean mic = Store.flag(this, "mic", true);
+        View micB = Ui.iconButton(this, mic ? "mic" : "micoff", 38, mic ? "Microphone is on for recordings" : "Microphone is off for recordings", v -> {
+            Store.setFlag(this, "mic", !Store.flag(this, "mic", true));
+            if (Store.flag(this, "mic", true) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                toast("Allow the microphone in the app first");
+            buildRibbon();
+        });
+        if (!mic) ((Ui.IconDrawable) micB.getForeground()).color = Ui.MUTED;
+        foot.addView(micB);
+        foot.addView(Ui.iconButton(this, "gear", 38, "Settings", v -> {
+            if (!pinned() && recorder == null) hideRibbon(false);
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }));
+        ribbon.addView(foot);
+    }
+
+    /** A ribbon tool: closes the ribbon (unless pinned) and runs it. */
+    void act(String what) {
+        if (!pinned()) hideRibbon(false);
+        run(what);
+    }
+
+    /** The Windows ribbon's rounded-square button with its caption underneath. */
+    LinearLayout square(String icon, String caption, boolean live, View.OnClickListener click) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        View b = new View(this);
+        int r = dp(13);
+        if (live) b.setBackground(Ui.pressable(Ui.REC, 0xFFF0283A, r));
+        else {
+            android.graphics.drawable.StateListDrawable sl = new android.graphics.drawable.StateListDrawable();
+            android.graphics.drawable.GradientDrawable n = Ui.round(Ui.CIRCLE, r), pr = Ui.round(Ui.HOVER, r);
+            n.setStroke(Math.max(1, dp(1)), Ui.LINE); pr.setStroke(Math.max(1, dp(1)), Ui.LINE);
+            sl.addState(new int[]{android.R.attr.state_pressed}, pr);
+            sl.addState(new int[]{}, n);
+            b.setBackground(sl);
+        }
+        b.setForeground(new Ui.IconDrawable(icon, Ui.TEXT, "record".equals(icon) ? 0.46f : 0.42f));
+        b.setOnClickListener(click);
+        b.setContentDescription(caption);
+        col.addView(b, new LinearLayout.LayoutParams(dp(58), dp(58)));
+        TextView t = Ui.label(this, caption, 11.5f, live ? 0xFFE8E8E8 : Ui.MUTED, false);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(86), LinearLayout.LayoutParams.WRAP_CONTENT);
+        tl.topMargin = dp(8);
+        col.addView(t, tl);
+        return col;
+    }
+
+    /** Snip pill: the snipping area's icon and name (tap to snip) plus ▾ to choose the area. */
+    View snipPill() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        final LinearLayout pill = row();
+        android.graphics.drawable.GradientDrawable pbg = Ui.round(Ui.CIRCLE, dp(13));
+        pbg.setStroke(Math.max(1, dp(1)), Ui.LINE);
+        pill.setBackground(pbg);
+        pill.setClipToOutline(true);
+        boolean full = "full".equals(area());
+        LinearLayout main = row();
+        main.setPadding(dp(18), 0, dp(8), 0);
+        main.setBackground(Ui.pressable(0, Ui.HOVER, 0));
+        ImageView mi = new ImageView(this);
+        mi.setImageDrawable(new Ui.IconDrawable(full ? "full" : "rect", Ui.TEXT, 0.92f));
+        main.addView(mi, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView mt = Ui.label(this, full ? "Full screen" : "Free select", 14, Ui.TEXT, false);
+        mt.setPadding(dp(12), 0, 0, 0);
+        main.addView(mt);
+        main.setOnClickListener(v -> act(ACT_SNIP));
+        main.setContentDescription("Snip");
+        pill.addView(main, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        View div = new View(this);
+        div.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(30));
+        pill.addView(div, dl);
+        View chev = new View(this);
+        chev.setBackground(Ui.pressable(0, Ui.HOVER, 0));
+        chev.setForeground(new Ui.IconDrawable("chevron", Ui.TEXT, 0.4f));
+        chev.setContentDescription("Choose the snipping area");
+        chev.setOnClickListener(v -> showAreaMenu(pill));
+        pill.addView(chev, new LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.MATCH_PARENT));
+        col.addView(pill, new LinearLayout.LayoutParams(dp(214), dp(58)));
+        TextView cap = Ui.label(this, "Snipping area", 11.5f, Ui.MUTED, false);
+        cap.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cl.topMargin = dp(8);
+        col.addView(cap, cl);
+        return col;
+    }
+
+    void showAreaMenu(View anchor) {
+        if (areaMenu != null) { areaMenu.dismiss(); areaMenu = null; return; }
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(6), dp(6), dp(6), dp(6));
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0xFA242424, dp(12));
+        bg.setStroke(Math.max(1, dp(1)), 0x30FFFFFF);
+        list.setBackground(bg);
+        String[][] items = {{"full", "Full screen", "The whole screen"}, {"rect", "Free select", "Drag the area you want"}};
+        for (final String[] it : items) {
+            LinearLayout r = row();
+            r.setPadding(dp(12), dp(10), dp(16), dp(10));
+            boolean sel = it[0].equals(area());
+            r.setBackground(sel ? Ui.round(0x22FFFFFF, dp(8)) : Ui.pressable(0, Ui.HOVER, dp(8)));
+            ImageView ic = new ImageView(this);
+            ic.setImageDrawable(new Ui.IconDrawable(it[0], sel ? Ui.ACCENT : Ui.TEXT, 0.92f));
+            r.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            LinearLayout tx = new LinearLayout(this);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setPadding(dp(12), 0, 0, 0);
+            tx.addView(Ui.label(this, it[1], 14, Ui.TEXT, sel));
+            tx.addView(Ui.label(this, it[2], 11, Ui.MUTED, false));
+            r.addView(tx);
+            r.setOnClickListener(v -> {
+                Store.setStr(this, "area", it[0]);
+                if (areaMenu != null) { areaMenu.dismiss(); areaMenu = null; }
+                buildRibbon();
+            });
+            list.addView(r, new LinearLayout.LayoutParams(dp(214), LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        areaMenu = new android.widget.PopupWindow(list, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, false);
+        areaMenu.setOutsideTouchable(true);
+        areaMenu.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        areaMenu.setElevation(dp(10));
+        areaMenu.setOnDismissListener(() -> areaMenu = null);
+        try { areaMenu.showAsDropDown(anchor, 0, dp(6)); } catch (Exception e) { areaMenu = null; }
+    }
+
+    void openCaptures() {
+        try {
+            Intent g = new Intent(Intent.ACTION_VIEW, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(g);
+        } catch (Exception e) {
+            try { startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (Exception e2) { toast("Your captures are in Pictures › " + Store.FOLDER + " and Movies › " + Store.FOLDER); }
         }
     }
 
@@ -431,11 +702,14 @@ public final class CaptureService extends Service {
         return l;
     }
 
+    LinearLayout row() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.HORIZONTAL); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
+    View gap(int w) { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(dp(w), 1)); return v; }
+
     View sep() {
         View s = new View(this);
         s.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Ui.dp(this, 1), Ui.dp(this, 40));
-        l.leftMargin = Ui.dp(this, 6); l.rightMargin = Ui.dp(this, 6);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(58));
+        l.leftMargin = dp(12); l.rightMargin = dp(12);
         s.setLayoutParams(l);
         return s;
     }
@@ -444,7 +718,7 @@ public final class CaptureService extends Service {
         handle.setOnTouchListener(new View.OnTouchListener() {
             float sx, sy; int ox, oy;
             @Override public boolean onTouch(View v, MotionEvent e) {
-                if (ribbonLp == null) return false;
+                if (ribbonLp == null || ribbon == null) return false;
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); ox = ribbonLp.x; oy = ribbonLp.y; return true;
                     case MotionEvent.ACTION_MOVE:
@@ -467,6 +741,55 @@ public final class CaptureService extends Service {
         ribbonLp.x = Math.max(0, Math.min(capW - Math.max(1, ribbon.getWidth()), ribbonLp.x));
         ribbonLp.y = Math.max(0, Math.min(capH - Math.max(1, ribbon.getHeight()), ribbonLp.y));
         try { wm.updateViewLayout(ribbon, ribbonLp); } catch (Exception ignored) { }
+    }
+
+    // ---- the small floating button that opens the ribbon (for when there's no keyboard) ----
+    void updateBubble() {
+        boolean want = canOverlay() && Store.flag(this, "ribbon", true) && !ribbonShown;
+        if (!want) { removeBubble(); return; }
+        if (bubble != null) return;
+        View b = new View(this);
+        android.graphics.drawable.GradientDrawable bg = Ui.round(0xEE222222, dp(24));
+        bg.setStroke(Math.max(1, dp(1)), 0x40FFFFFF);
+        b.setBackground(bg);
+        b.setForeground(new Ui.IconDrawable("logo", Ui.TEXT, 0.5f));
+        b.setElevation(dp(8));
+        b.setContentDescription("Open the Capture ribbon");
+        bubbleLp = overlayParams(dp(48), dp(48));
+        screenSize();
+        bubbleLp.x = Store.num(this, "bx", capW - dp(64));
+        bubbleLp.y = Store.num(this, "by", capH / 3);
+        b.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy; int ox, oy; boolean moved;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: sx = e.getRawX(); sy = e.getRawY(); ox = bubbleLp.x; oy = bubbleLp.y; moved = false; v.setAlpha(0.8f); return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.hypot(e.getRawX() - sx, e.getRawY() - sy) > dp(6)) moved = true;
+                        if (moved) {
+                            bubbleLp.x = ox + Math.round(e.getRawX() - sx); bubbleLp.y = oy + Math.round(e.getRawY() - sy);
+                            try { wm.updateViewLayout(v, bubbleLp); } catch (Exception ignored) { }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        v.setAlpha(1f);
+                        if (!moved) { showRibbon(); return true; }
+                        screenSize();
+                        bubbleLp.x = Math.max(0, Math.min(capW - v.getWidth(), bubbleLp.x));
+                        bubbleLp.y = Math.max(0, Math.min(capH - v.getHeight(), bubbleLp.y));
+                        try { wm.updateViewLayout(v, bubbleLp); } catch (Exception ignored) { }
+                        Store.setNum(CaptureService.this, "bx", bubbleLp.x); Store.setNum(CaptureService.this, "by", bubbleLp.y);
+                        return true;
+                    case MotionEvent.ACTION_CANCEL: v.setAlpha(1f); return true;
+                }
+                return false;
+            }
+        });
+        try { wm.addView(b, bubbleLp); bubble = b; } catch (Exception ignored) { }
+    }
+
+    void removeBubble() {
+        if (bubble != null) { try { wm.removeView(bubble); } catch (Exception ignored) { } bubble = null; }
     }
 
     void openEditor(Uri u) {

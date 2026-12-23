@@ -21,7 +21,8 @@ import java.util.List;
 
 /** Home screen: permissions to turn on, the big capture buttons, settings and updates. */
 public final class MainActivity extends Activity {
-    LinearLayout list, perms;
+    static MainActivity live;
+    LinearLayout list, perms, keyCard;
     TextView version;
 
     @Override protected void onCreate(Bundle b) {
@@ -61,24 +62,32 @@ public final class MainActivity extends Activity {
         section("Capture");
         LinearLayout big = row();
         big.setGravity(Gravity.CENTER);
+        big.addView(Ui.circleButton(this, "logo", "Ribbon", 64, v -> {
+            startForegroundService(new Intent(this, CaptureService.class).setAction(CaptureService.ACT_OPEN));
+            moveTaskToBack(true);
+        }), margins(10, 0));
         big.addView(Ui.circleButton(this, "camera", "Screenshot", 64, v -> run(CaptureService.ACT_SHOT)), margins(10, 0));
-        big.addView(Ui.circleButton(this, "rect", "Snip area", 64, v -> run(CaptureService.ACT_SNIP)), margins(10, 0));
+        big.addView(Ui.circleButton(this, "rect", "Snip area", 64, v -> run(CaptureService.ACT_FREE)), margins(10, 0));
         big.addView(Ui.circleButton(this, "record", "Record", 64, v -> run(CaptureService.ACT_RECORD)), margins(10, 0));
         big.addView(Ui.circleButton(this, "picker", "Color", 64, v -> run(CaptureService.ACT_COLOR)), margins(10, 0));
         big.addView(Ui.circleButton(this, "textscan", "Text", 64, v -> run(CaptureService.ACT_TEXT)), margins(10, 0));
         big.addView(Ui.circleButton(this, "pen", "Editor", 64, v -> startActivity(new Intent(this, EditorActivity.class))), margins(10, 0));
         list.addView(big, margins(0, 8));
-        TextView tip = Ui.label(this, "The app hides itself while it captures. The floating ribbon and the notification give you the same buttons from any app.", 13, Ui.MUTED, false);
+        TextView tip = Ui.label(this, "The Capture ribbon works over any app: press the keyboard shortcut, tap the floating button, or tap Ribbon in the notification.", 13, Ui.MUTED, false);
         list.addView(tip, margins(0, 12));
 
+        section("Keyboard shortcut");
+        keyCard = new LinearLayout(this);
+        keyCard.setOrientation(LinearLayout.VERTICAL);
+        list.addView(keyCard, margins(0, 8));
+
         section("Settings");
-        toggle("Floating ribbon", "Screenshot, Record, Color and Text buttons over every app", "ribbon", true, on -> {
+        toggle("Floating button", "A small button over every app that opens the Capture ribbon", "ribbon", true, on -> {
             Intent i = new Intent(this, CaptureService.class).setAction(on ? CaptureService.ACT_RIBBON : CaptureService.ACT_HIDE);
             startForegroundService(i);
         });
         toggle("Edit or Close after screenshots", "Also when you take one with the tablet's own buttons", "watch", true, on -> startForegroundService(new Intent(this, CaptureService.class).setAction(CaptureService.ACT_RIBBON)));
         toggle("Record the microphone", "Adds your voice to screen recordings", "mic", true, on -> { if (on) askMic(); });
-        toggle("Screenshot button snips an area", "Off: the whole screen. On: drag to choose the area", "areaRect", "rect".equals(Store.str(this, "area", "full")), on -> Store.setStr(this, "area", on ? "rect" : "full"));
 
         section("App");
         LinearLayout btns = row();
@@ -97,10 +106,73 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        live = this;
         buildPerms();
+        buildKeyCard();
         if (Settings.canDrawOverlays(this) && Store.flag(this, "ribbon", true))
             try { startForegroundService(new Intent(this, CaptureService.class).setAction(CaptureService.ACT_RIBBON)); } catch (Exception ignored) { }
         checkUpdates(false);
+    }
+
+    @Override protected void onPause() { super.onPause(); if (live == this) live = null; KeyService.learning = false; }
+
+    void refresh() { runOnUiThread(this::buildKeyCard); }
+
+    /** Keyboard shortcut: on/off, which key, and how to turn it on (it's an accessibility setting on Android). */
+    void buildKeyCard() {
+        if (keyCard == null) return;
+        keyCard.removeAllViews();
+        boolean on = KeyService.isOn();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(Ui.PANEL, dp(14)));
+        card.setPadding(dp(16), dp(14), dp(14), dp(14));
+        LinearLayout top = row();
+        View kb = new View(this);
+        kb.setForeground(new Ui.IconDrawable("keyboard", on ? Ui.ACCENT : Ui.MUTED, 0.9f));
+        top.addView(kb, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(dp(12), 0, 0, 0);
+        txt.addView(Ui.label(this, KeyService.learning ? "Press the key you want to use…" : KeyService.name(this) + " opens the Capture ribbon", 15, Ui.TEXT, true));
+        txt.addView(Ui.label(this, on ? "On — works in any app. Press it again to close the ribbon." : "Off — turn it on in Android's Accessibility settings.", 12, on ? 0xFF6FCF7F : Ui.MUTED, false));
+        top.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(top);
+        LinearLayout btns = row();
+        btns.setPadding(0, dp(12), 0, 0);
+        if (!on) {
+            btns.addView(Ui.pill(this, "Turn on", true, v -> {
+                Toast.makeText(this, "Tap Installed apps (or Downloaded apps) → Sozin Snippet Tool keyboard shortcut → turn it on", Toast.LENGTH_LONG).show();
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception ignored) { }
+            }));
+            btns.addView(gap(8));
+            btns.addView(Ui.pill(this, "App info", false, v -> {
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+            }));
+        } else {
+            btns.addView(Ui.pill(this, KeyService.learning ? "Cancel" : "Change key", false, v -> {
+                KeyService.learning = !KeyService.learning;
+                buildKeyCard();
+            }));
+            if (KeyService.key(this) != android.view.KeyEvent.KEYCODE_F1 || KeyService.keyMods(this) != 0) {
+                btns.addView(gap(8));
+                btns.addView(Ui.pill(this, "Back to Fn+F1", false, v -> {
+                    Store.setNum(this, "hotkey", android.view.KeyEvent.KEYCODE_F1); Store.setNum(this, "hotmods", 0); buildKeyCard();
+                }));
+            }
+        }
+        card.addView(btns);
+        if (!on) {
+            TextView help = Ui.label(this, "If Android says \"Restricted setting\": tap App info → ⋮ (top right) → Allow restricted settings, then try Turn on again. "
+                    + "Android asks this for apps installed from outside the Play Store.", 12, Ui.MUTED, false);
+            help.setPadding(0, dp(10), 0, 0);
+            card.addView(help);
+        } else {
+            TextView help = Ui.label(this, "If " + KeyService.name(this) + " does nothing on your keyboard, tap Change key and press the key combination you want (for example Fn+F1).", 12, Ui.MUTED, false);
+            help.setPadding(0, dp(10), 0, 0);
+            card.addView(help);
+        }
+        keyCard.addView(card, new LinearLayout.LayoutParams(-1, -2));
     }
 
     void run(String what) {

@@ -68,6 +68,16 @@
                 android:value="Floating capture ribbon and an Edit/Close prompt after each screenshot" />
         </service>
 
+        <!-- keyboard shortcut (Fn+F1) that opens the Capture ribbon from any app; also takes screenshots without a prompt -->
+        <service android:name=".KeyService" android:exported="true"
+            android:label="Sozin Snippet Tool keyboard shortcut"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/key_service" />
+        </service>
+
         <provider android:name=".FileShare" android:authorities="com.dtron.snippet.files"
             android:exported="false" android:grantUriPermissions="true" />
     </application>

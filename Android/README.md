@@ -3,7 +3,14 @@
 The tablet version of Sozin Snippet Tool. It's tablet-first and works on phones too, on Android 8.0 or newer.
 
 ## What it does
-- **Floating ribbon** over every app: Screenshot, Record, area toggle (full screen / snip an area), Color, Text and Editor. Drag the grip to move it.
+- **Capture ribbon**, laid out like the Windows one, over any app:
+  - Screenshot and Record.
+  - The Snip pill, with ▾ to pick the snipping area (Full screen or Free select).
+  - Color picker, Text extractor and Editor.
+  - Footer: See my captures, Mic and Settings.
+  - Pin keeps it open. Drag the top bar to move it.
+- **Keyboard shortcut Fn+F1** opens and closes the ribbon from any app. Change it to any key on the app's home screen. To turn it on, go to Android Settings › Accessibility › Installed apps › *Sozin Snippet Tool keyboard shortcut*. If Android says "Restricted setting", go to App info › ⋮ › Allow restricted settings first. With the shortcut on, screenshots no longer ask "Start recording?".
+- **Floating button** opens the ribbon when there's no keyboard. Tap **Ribbon** in the notification to do the same.
 - **Edit / Close popup** after every screenshot, including ones taken with the tablet's own buttons.
 - **Screen recording** with the microphone, Pause / Resume, a timer and Stop. When you stop, you choose where to save it. Cancel keeps it in *Movies › Sozin Snippets*.
 - **Color picker** with a magnifier. Copies the hex value and shows RGB.
