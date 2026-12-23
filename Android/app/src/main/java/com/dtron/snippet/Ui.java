@@ -183,6 +183,30 @@ final class Ui {
                 case "keyboard": c.drawRoundRect(new RectF(2.5f, 6, 21.5f, 18), 2.5f, 2.5f, s);
                     for (int i = 0; i < 4; i++) { c.drawCircle(6.5f + i * 3.7f, 9.8f, 0.9f, f); c.drawCircle(6.5f + i * 3.7f, 12.6f, 0.9f, f); }
                     c.drawLine(8, 15.4f, 16, 15.4f, s); break;
+                case "rot90": case "rot180": case "rot270": case "rot360": {
+                    // a turning arrow around the angle's number of quarter-turns
+                    int q = Integer.parseInt(n.substring(3)) / 90;
+                    float sweep = q * 82f;
+                    c.drawArc(new RectF(5, 5, 19, 19), -90, sweep, false, s);
+                    double end = Math.toRadians(-90 + sweep);
+                    float ex = 12 + 7 * (float) Math.cos(end), ey = 12 + 7 * (float) Math.sin(end);
+                    double tan = end + Math.PI / 2;
+                    float hx = (float) Math.cos(tan), hy = (float) Math.sin(tan);
+                    p.moveTo(ex - hx * 3 - hy * 2.6f, ey - hy * 3 + hx * 2.6f); p.lineTo(ex, ey); p.lineTo(ex - hx * 3 + hy * 2.6f, ey - hy * 3 - hx * 2.6f);
+                    c.drawPath(p, s);
+                    Paint t = new Paint(Paint.ANTI_ALIAS_FLAG); t.setColor(color); t.setTextSize(6.2f); t.setTextAlign(Paint.Align.CENTER);
+                    t.setFakeBoldText(true);
+                    c.drawText(String.valueOf(q * 90), 12, 14.2f, t);
+                    break;
+                }
+                case "fliph":   // two mirrored triangles either side of a dashed line
+                    s.setPathEffect(new android.graphics.DashPathEffect(new float[]{1.6f, 1.6f}, 0)); c.drawLine(12, 3, 12, 21, s); s.setPathEffect(null);
+                    p.moveTo(10, 6); p.lineTo(3.5f, 18); p.lineTo(10, 18); p.close(); c.drawPath(p, s);
+                    Path q2 = new Path(); q2.moveTo(14, 6); q2.lineTo(20.5f, 18); q2.lineTo(14, 18); q2.close(); c.drawPath(q2, f); break;
+                case "flipv":
+                    c.save(); c.rotate(90, 12, 12); draw(c, "fliph", color); c.restore(); break;
+                case "plus": c.drawLine(12, 5, 12, 19, s); c.drawLine(5, 12, 19, 12, s); break;
+                case "minus": c.drawLine(5, 12, 19, 12, s); break;
                 case "logo": corners(c, s, 4, 4, 20, 20); f.setColor(ACCENT); c.drawCircle(12, 12, 2.6f, f); break;
                 default: c.drawCircle(12, 12, 6, s);
             }

@@ -32,7 +32,10 @@ final class EditorView extends View {
         String kind;                         // pen, hl, arrow, box, text, blur, image
         int color = Color.RED; float width = 6, opacity = 1;
         String style = "straight";           // arrow: straight, open, double, curve, dashed · box: outline, tint, filled · blur: pixel, soft
-        boolean round, bold, shadow = true;
+        boolean round, bold, italic, underline, strike, shadow = true;
+        String font = "sans-serif";          // text: font family, or the path of an imported .ttf / .otf
+        boolean mirrorX, mirrorY, flipHand;  // arrow: flipped horizontally / vertically (like Windows)
+        int rotation;                        // arrow: turned 0 / 90 / 180 / 270 clockwise around its centre
         List<PointF> pts = new ArrayList<>();
         PointF a = new PointF(), b = new PointF();
         String text = ""; float size = 48;
@@ -44,7 +47,32 @@ final class EditorView extends View {
             for (PointF p : pts) m.pts.add(new PointF(p.x, p.y));
             m.a = new PointF(a.x, a.y); m.b = new PointF(b.x, b.y);
             m.text = text; m.size = size; m.img = img; m.angle = angle;
+            m.italic = italic; m.underline = underline; m.strike = strike; m.font = font;
+            m.mirrorX = mirrorX; m.mirrorY = mirrorY; m.flipHand = flipHand; m.rotation = rotation;
             return m;
+        }
+
+        /** The arrow's real ends after flips and turns (the same maths as the Windows app); out[2].x is the curve side. */
+        PointF[] ends() {
+            float cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+            PointF A = new PointF(a.x, a.y), B = new PointF(b.x, b.y);
+            if (mirrorX) { A.x = 2 * cx - A.x; B.x = 2 * cx - B.x; }
+            if (mirrorY) { A.y = 2 * cy - A.y; B.y = 2 * cy - B.y; }
+            float hand = (mirrorX ^ mirrorY ^ flipHand) ? -1 : 1;
+            if (rotation % 360 != 0) {
+                double t = Math.toRadians(rotation);
+                float c = Math.round(Math.cos(t)), sn = Math.round(Math.sin(t));
+                A = new PointF(cx + (A.x - cx) * c - (A.y - cy) * sn, cy + (A.x - cx) * sn + (A.y - cy) * c);
+                B = new PointF(cx + (B.x - cx) * c - (B.y - cy) * sn, cy + (B.x - cx) * sn + (B.y - cy) * c);
+            }
+            return new PointF[]{A, B, new PointF(hand, 0)};
+        }
+
+        /** Make the flips / turn permanent (before dragging an end, so the end stays under the finger). */
+        void bakeArrow() {
+            PointF[] e = ends();
+            a = e[0]; b = e[1]; flipHand = e[2].x < 0;
+            mirrorX = mirrorY = false; rotation = 0;
         }
 
         RectF box() { return new RectF(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)); }
@@ -62,7 +90,8 @@ final class EditorView extends View {
     String tool = "pen";
     int color = 0xFFF44336; float width = 6, hlOpacity = 0.4f, textSize = 48;
     String arrowStyle = "straight", boxStyle = "outline", blurStyle = "pixel";
-    boolean boxRound, textBold, textShadow = true;
+    boolean boxRound, textBold, textItalic, textUnderline, textStrike, textShadow = true;
+    String textFont = "sans-serif";
     Mark sel;                    // selected mark (its settings show in the options row)
     Listener listener;
     boolean dirty;
@@ -244,7 +273,7 @@ final class EditorView extends View {
                 c.drawPath(path, p);
                 return;
             }
-            case "arrow": drawArrow(c, m, p); return;
+            case "arrow": { PointF[] e = m.ends(); ArrowArt.draw(c, m.style, e[0], e[1], m.color, m.width, e[2].x); return; }
             case "box": {
                 RectF r = m.box();
                 float rr = m.round ? Math.min(r.width(), r.height()) * 0.18f + m.width : 0;
@@ -257,12 +286,10 @@ final class EditorView extends View {
                 return;
             }
             case "text": {
-                p.setTextSize(m.size);
-                p.setTypeface(Typeface.create(Typeface.DEFAULT, m.bold ? Typeface.BOLD : Typeface.NORMAL));
-                if (m.shadow) p.setShadowLayer(m.size * 0.08f, m.size * 0.04f, m.size * 0.04f, 0xAA000000);
-                Paint.FontMetrics fm = p.getFontMetrics();
+                Paint tp = textPaint(m);
+                Paint.FontMetrics fm = tp.getFontMetrics();
                 float y = m.a.y - fm.ascent;
-                for (String line : m.text.split("\n", -1)) { c.drawText(line, m.a.x, y, p); y += fm.descent - fm.ascent; }
+                for (String line : m.text.split("\n", -1)) { c.drawText(line, m.a.x, y, tp); y += fm.descent - fm.ascent; }
                 return;
             }
             case "blur": {
@@ -290,43 +317,27 @@ final class EditorView extends View {
         }
     }
 
-    static Path arrowPath(Mark m) {
-        Path path = new Path();
-        path.moveTo(m.a.x, m.a.y);
-        if ("curve".equals(m.style)) {
-            float mx = (m.a.x + m.b.x) / 2, my = (m.a.y + m.b.y) / 2, dx = m.b.x - m.a.x, dy = m.b.y - m.a.y;
-            path.quadTo(mx - dy * 0.25f, my + dx * 0.25f, m.b.x, m.b.y);
-        } else path.lineTo(m.b.x, m.b.y);
-        return path;
-    }
+    static final java.util.Map<String, Typeface> fonts = new java.util.HashMap<>();
 
-    static void drawArrow(Canvas c, Mark m, Paint p) {
-        float len = (float) Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y);
-        if (len < 1) return;
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(m.width); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
-        if ("dashed".equals(m.style)) p.setPathEffect(new DashPathEffect(new float[]{m.width * 3, m.width * 2}, 0));
-        c.drawPath(arrowPath(m), p);
-        p.setPathEffect(null);
-        float head = Math.max(m.width * 3.5f, 14);
-        // the head points along the end of the line (for curves, the tangent at the end)
-        float ex = m.b.x, ey = m.b.y, tx, ty;
-        if ("curve".equals(m.style)) {
-            float mx = (m.a.x + m.b.x) / 2, my = (m.a.y + m.b.y) / 2, dx = m.b.x - m.a.x, dy = m.b.y - m.a.y;
-            tx = ex - (mx - dy * 0.25f); ty = ey - (my + dx * 0.25f);
-        } else { tx = m.b.x - m.a.x; ty = m.b.y - m.a.y; }
-        head(c, p, ex, ey, tx, ty, head, !"open".equals(m.style));
-        if ("double".equals(m.style)) head(c, p, m.a.x, m.a.y, m.a.x - m.b.x, m.a.y - m.b.y, head, true);
-    }
-
-    static void head(Canvas c, Paint p, float x, float y, float dx, float dy, float size, boolean filled) {
-        float l = (float) Math.hypot(dx, dy);
-        if (l < 0.001f) return;
-        dx /= l; dy /= l;
-        float bx = x - dx * size, by = y - dy * size, nx = -dy * size * 0.55f, ny = dx * size * 0.55f;
-        Path h = new Path();
-        h.moveTo(bx + nx, by + ny); h.lineTo(x, y); h.lineTo(bx - nx, by - ny);
-        if (filled) { h.close(); Paint f = new Paint(p); f.setStyle(Paint.Style.FILL_AND_STROKE); c.drawPath(h, f); }
-        else c.drawPath(h, p);
+    /** Text paint for a mark: font, bold / italic, underline / strikethrough, shadow. */
+    static Paint textPaint(Mark m) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        p.setColor(m.color);
+        p.setTextSize(m.size);
+        Typeface base = fonts.get(m.font);
+        if (base == null) {
+            try { base = m.font.startsWith("/") ? Typeface.createFromFile(m.font) : Typeface.create(m.font, Typeface.NORMAL); }
+            catch (Exception e) { base = Typeface.DEFAULT; }
+            fonts.put(m.font, base);
+        }
+        int st = (m.bold ? Typeface.BOLD : 0) | (m.italic ? Typeface.ITALIC : 0);
+        p.setTypeface(Typeface.create(base, st));
+        if (m.bold && !p.getTypeface().isBold()) p.setFakeBoldText(true);        // imported fonts with no bold face
+        if (m.italic && !p.getTypeface().isItalic()) p.setTextSkewX(-0.22f);
+        p.setUnderlineText(m.underline);
+        p.setStrikeThruText(m.strike);
+        if (m.shadow) p.setShadowLayer(m.size * 0.08f, m.size * 0.04f, m.size * 0.04f, 0xAA000000);
+        return p;
     }
 
     /** The finished picture: crop area with every mark drawn in. */
@@ -344,7 +355,7 @@ final class EditorView extends View {
 
     List<Handle> handles(Mark m) {
         List<Handle> l = new ArrayList<>();
-        if ("arrow".equals(m.kind)) { l.add(new Handle("a", toScreen(m.a.x, m.a.y))); l.add(new Handle("b", toScreen(m.b.x, m.b.y))); return l; }
+        if ("arrow".equals(m.kind)) { PointF[] e = m.ends(); l.add(new Handle("a", toScreen(e[0].x, e[0].y))); l.add(new Handle("b", toScreen(e[1].x, e[1].y))); return l; }
         if ("pen".equals(m.kind) || "hl".equals(m.kind)) return l;
         RectF r = "text".equals(m.kind) ? textBox(m) : m.box();
         float[] pts = {r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom};
@@ -365,8 +376,7 @@ final class EditorView extends View {
     }
 
     RectF textBox(Mark m) {
-        Paint p = new Paint(); p.setTextSize(m.size);
-        p.setTypeface(Typeface.create(Typeface.DEFAULT, m.bold ? Typeface.BOLD : Typeface.NORMAL));
+        Paint p = textPaint(m);
         Paint.FontMetrics fm = p.getFontMetrics();
         float w = 0; String[] lines = m.text.split("\n", -1);
         for (String s : lines) w = Math.max(w, p.measureText(s));
@@ -431,7 +441,7 @@ final class EditorView extends View {
             }
             case "text": { RectF r = textBox(m); r.inset(-tol, -tol); return r.contains(p.x, p.y); }
             case "box": case "blur": { RectF r = m.box(); r.inset(-tol - m.width / 2, -tol - m.width / 2); return r.contains(p.x, p.y); }
-            case "arrow": return distToSeg(p, m.a, m.b) < tol + m.width;
+            case "arrow": { PointF[] e = m.ends(); return ArrowArt.distanceTo(m.style, e[0], e[1], m.width, p, e[2].x) < tol + m.width; }
             default:
                 for (int i = 0; i < m.pts.size(); i++) {
                     PointF a = m.pts.get(i), b = i + 1 < m.pts.size() ? m.pts.get(i + 1) : a;
@@ -483,10 +493,15 @@ final class EditorView extends View {
                 down = ip; downScreen = new PointF(e.getX(), e.getY()); moved = false;
                 if ("crop".equals(tool)) { grabbed = "crop:" + cropEdge(e.getX(), e.getY(), touch); if (cropDraft == null) cropDraft = new RectF(crop); return true; }
                 if (sel != null) {
-                    for (Handle h : handles(sel)) if (Math.hypot(h.p.x - e.getX(), h.p.y - e.getY()) < touch) { grabbed = h.id; grabOrig = sel.copy(); return true; }
+                    for (Handle h : handles(sel)) if (Math.hypot(h.p.x - e.getX(), h.p.y - e.getY()) < touch) {
+                        grabbed = h.id; grabOrig = sel.copy();
+                        if ("arrow".equals(sel.kind)) grabOrig.bakeArrow();   // drag the end you see, even on a flipped / turned arrow
+                        return true;
+                    }
                     if (!"pen".equals(sel.kind) && !"hl".equals(sel.kind) && hits(sel, ip, touch / scale())) { grabbed = "move"; grabOrig = sel.copy(); return true; }
                 }
                 grabbed = null;
+                if ("eraser".equals(tool)) { erasing = true; erasePushed = false; eraseAt(ip); return true; }
                 if ("pen".equals(tool) || "hl".equals(tool)) {
                     drawing = newMark(tool);
                     drawing.pts.add(ip);
@@ -501,6 +516,7 @@ final class EditorView extends View {
                 if (Math.hypot(e.getX() - downScreen.x, e.getY() - downScreen.y) > 6 * getResources().getDisplayMetrics().density) moved = true;
                 if (grabbed != null && grabbed.startsWith("crop:")) { dragCrop(grabbed.substring(5), ip); invalidate(); return true; }
                 if (grabbed != null && moved) { dragHandle(ip); invalidate(); return true; }
+                if (erasing) { eraseAt(ip); return true; }
                 if (drawing != null) {
                     if (drawing.pts.size() > 0 || "pen".equals(drawing.kind) || "hl".equals(drawing.kind)) {
                         PointF last = drawing.pts.get(drawing.pts.size() - 1);
@@ -511,6 +527,7 @@ final class EditorView extends View {
                 return true;
             }
             case MotionEvent.ACTION_UP: {
+                if (erasing) { erasing = false; return true; }
                 if (grabbed != null) {
                     String g = grabbed; grabbed = null;
                     if (g.startsWith("crop:")) { cropStart = null; invalidate(); return true; }
@@ -536,9 +553,103 @@ final class EditorView extends View {
                 invalidate();
                 return true;
             }
-            case MotionEvent.ACTION_CANCEL: drawing = null; dragBox = null; grabbed = null; invalidate(); return true;
+            case MotionEvent.ACTION_CANCEL: drawing = null; dragBox = null; grabbed = null; erasing = false; invalidate(); return true;
         }
         return false;
+    }
+
+    // ---------------- eraser ----------------
+    boolean erasing, erasePushed;
+
+    /** Tap or drag over marks to erase them (one undo step per drag). */
+    void eraseAt(PointF ip) {
+        Mark m = markAt(ip, null);
+        if (m == null) return;
+        if (!erasePushed) { push(); erasePushed = true; }
+        marks.remove(m);
+        if (sel == m) { sel = null; if (listener != null) listener.selected(null); }
+        invalidate();
+    }
+
+    void clearAll() {
+        if (marks.isEmpty()) return;
+        push();
+        marks.clear();
+        sel = null;
+        if (listener != null) listener.selected(null);
+        invalidate();
+    }
+
+    // ---------------- arrow: rotate 90 / 180 / 270 / 360, flip horizontal / vertical (like Windows) ----------------
+    /** The selected arrow, or the last one drawn. */
+    Mark targetArrow() {
+        if (sel != null && "arrow".equals(sel.kind)) return sel;
+        for (int i = marks.size() - 1; i >= 0; i--) if ("arrow".equals(marks.get(i).kind)) return marks.get(i);
+        return null;
+    }
+
+    /** 90 / 180 / 270: turn clockwise from how it was drawn; 360 = back to the original. */
+    boolean rotateArrow(int deg) {
+        Mark t = targetArrow();
+        if (t == null) return false;
+        int want = deg % 360;
+        if (t.rotation % 360 == want) return true;
+        push();
+        int i = marks.indexOf(t);
+        Mark c = t.copy();
+        c.rotation = want;
+        marks.set(i, c);
+        sel = c;
+        if (listener != null) listener.selected(c);
+        invalidate();
+        return true;
+    }
+
+    /** Flip horizontal / vertical, like MS Paint: always mirrors, whichever way the arrow points. */
+    boolean mirrorArrow(boolean horizontal) {
+        Mark t = targetArrow();
+        if (t == null) return false;
+        push();
+        int i = marks.indexOf(t);
+        Mark c = t.copy();
+        if (horizontal) c.mirrorX = !c.mirrorX; else c.mirrorY = !c.mirrorY;
+        marks.set(i, c);
+        sel = c;
+        if (listener != null) listener.selected(c);
+        invalidate();
+        return true;
+    }
+
+    // ---------------- crop shape: Free, Original, 1:1, 4:3, 16:9, 9:16 ----------------
+    float aspect;    // width / height, 0 = any shape
+
+    void setAspect(float a) {
+        aspect = a;
+        if (img == null) return;
+        if (cropDraft == null) cropDraft = new RectF(crop);
+        if (a <= 0) { invalidate(); return; }
+        // the biggest box of that shape that fits inside the current one, centred on it
+        RectF r = cropDraft;
+        float w = r.width(), h = r.height();
+        if (w / h > a) w = h * a; else h = w / a;
+        cropDraft = new RectF(r.centerX() - w / 2, r.centerY() - h / 2, r.centerX() + w / 2, r.centerY() + h / 2);
+        invalidate();
+    }
+
+    /** Keep the crop box at the chosen shape while dragging (anchored on the opposite corner / edge). */
+    RectF keepAspect(RectF r, String edge) {
+        if (aspect <= 0 || "move".equals(edge)) return r;
+        float w = Math.abs(r.width()), h = Math.abs(r.height());
+        boolean byWidth = edge.equals("e") || edge.equals("w") || (!edge.equals("n") && !edge.equals("s") && w / Math.max(1, h) > aspect);
+        if (byWidth) h = w / aspect; else w = h * aspect;
+        RectF o = new RectF(r);
+        if (edge.equals("n") || edge.equals("s")) { float cx = r.centerX(); o.left = cx - w / 2; o.right = cx + w / 2; }
+        else if (edge.contains("w")) o.left = r.right - w; else o.right = r.left + w;
+        if (edge.equals("e") || edge.equals("w")) { float cy = r.centerY(); o.top = cy - h / 2; o.bottom = cy + h / 2; }
+        else if (edge.contains("n")) o.top = r.bottom - h; else o.bottom = r.top + h;
+        // must stay on the picture: shrink (keeping the shape) if it runs off
+        if (o.left < 0 || o.top < 0 || o.right > img.getWidth() || o.bottom > img.getHeight()) return cropDraft != null ? cropDraft : r;
+        return o;
     }
 
     /** A tap without a drag: select a mark, erase it, or place text. */
@@ -569,6 +680,7 @@ final class EditorView extends View {
         m.opacity = hlOpacity;
         m.style = "arrow".equals(kind) ? arrowStyle : "box".equals(kind) ? boxStyle : "blur".equals(kind) ? blurStyle : "straight";
         m.round = boxRound; m.bold = textBold; m.shadow = textShadow; m.size = textSize / fit;
+        m.italic = textItalic; m.underline = textUnderline; m.strike = textStrike; m.font = textFont;
         if ("blur".equals(kind)) m.width = Math.max(4, width) / fit;
         return m;
     }
@@ -660,9 +772,19 @@ final class EditorView extends View {
             if (edge.contains("w")) r.left += dx; if (edge.contains("e")) r.right += dx;
             if (edge.contains("n")) r.top += dy; if (edge.contains("s")) r.bottom += dy;
         }
+        if (aspect > 0 && !"move".equals(edge)) {
+            String e2 = edge;
+            if ("new".equals(edge)) e2 = (ip.y < down.y ? "n" : "s") + (ip.x < down.x ? "w" : "e");
+            r = keepAspect(r, e2);
+        }
+        if ("move".equals(edge)) {   // slide, but keep it on the picture without changing its size
+            float dxl = Math.max(0, -r.left) - Math.max(0, r.right - img.getWidth()), dyl = Math.max(0, -r.top) - Math.max(0, r.bottom - img.getHeight());
+            r.offset(dxl, dyl);
+        }
         r.left = Math.max(0, r.left); r.top = Math.max(0, r.top);
         r.right = Math.min(img.getWidth(), r.right); r.bottom = Math.min(img.getHeight(), r.bottom);
         cropDraft = r;
+        if (listener != null) listener.zoomed();   // refreshes the crop size label
     }
 
     void endCropDrag() { cropStart = null; }

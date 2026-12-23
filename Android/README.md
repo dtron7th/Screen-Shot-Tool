@@ -15,13 +15,18 @@ The tablet version of Sozin Snippet Tool. It's tablet-first and works on phones 
 - **Screen recording** with the microphone, Pause / Resume, a timer and Stop. When you stop, you choose where to save it. Cancel keeps it in *Movies › Sozin Snippets*.
 - **Color picker** with a magnifier. Copies the hex value and shows RGB.
 - **Text extractor** using Google ML Kit on the device. Drag a box or use Read all, then Copy all or Copy selected.
-- **Editor** tools:
-  - Crop, Pen, Highlighter, Arrows (straight, open, double, curve, dashed), Boxes (outline, tint, filled, round), Text, Blur (pixel / soft) and Eraser.
-  - Select, move and resize anything you've drawn.
-  - Pinch to zoom from 10% to 1000%. Tap the % to go back to 100%.
-  - Undo / Redo, and colours down the right side.
-  - Paste an image (**A** add on top, **B** open as new). Pasted pictures can be resized and turned.
-  - Open, Save, Save as, Copy and Share.
+- **Editor**: the same tabs and options as the Windows editor:
+  - **Crop**: Free, Original, 1:1, 4:3, 16:9 or 9:16, the crop size, Apply and Reset.
+  - **Pen** and **Highlighter**: size, plus opacity for the highlighter.
+  - **Arrow**: thickness and the **20 arrow styles** from Windows (straight, curved, wavy, loops, block, tapered, sketch…). **Rotate 90° / 180° / 270° / 360°** and **Flip horizontal / vertical** work on the selected arrow, or the last one drawn.
+  - **Box**: Outline, Tint or Filled, and Square or Round corners.
+  - **Text**: font list (Android's fonts plus **Import Font** for .ttf / .otf), size − / +, **B I U S**, shadow.
+  - **Blur**: Pixelate or Blur, and strength.
+  - **Eraser**: tap or drag over marks, or **Clear all**.
+  - **Extract** (text).
+  - **Colours** down the right side, with **+** to pick any colour and the hex code shown below.
+  - **Select** to move and resize anything, including pasted pictures, which you can also turn.
+  - Also: pinch to zoom from 10% to 1000%, Undo / Redo, paste an image (A on top / B as new), Open, Save, **Save as PNG or JPG**, Copy and Share.
 - **Updates itself** from this repo's Releases.
 
 ## Install on the tablet
