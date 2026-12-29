@@ -197,14 +197,30 @@ public final class CaptureService extends Service {
     void setupDisplay() {
         if (projection == null) return;
         screenSize();
-        if (reader != null) reader.close();
-        reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+        if (reader != null) { synchronized (frameLock) { if (held != null) { held.close(); held = null; } } reader.close(); }
+        if (frames == null) { frames = new android.os.HandlerThread("SozinFrames"); frames.start(); frameHandler = new android.os.Handler(frames.getLooper()); }
+        reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 3);
+        // Always hold on to the newest frame. The screen only sends a frame when something changes, so without this
+        // a capture right after switching programs could find no frame (or an old one) and fail.
+        final ImageReader r0 = reader;
+        reader.setOnImageAvailableListener(rd -> {
+            Image img;
+            try { img = rd.acquireLatestImage(); } catch (Exception e) { return; }
+            if (img == null) return;
+            synchronized (frameLock) {
+                if (reader != r0) { img.close(); return; }
+                if (held != null) held.close();
+                held = img;
+                heldAt = SystemClock.uptimeMillis();
+            }
+        }, frameHandler);
         if (vd == null)
             vd = projection.createVirtualDisplay("SozinSnippet", capW, capH, capDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, ui);
         else { vd.resize(capW, capH, capDpi); vd.setSurface(reader.getSurface()); }
     }
 
     void releaseProjection() {
+        synchronized (frameLock) { if (held != null) { held.close(); held = null; } }
         if (vd != null) { vd.release(); vd = null; }
         if (reader != null) { reader.close(); reader = null; }
         if (projection != null) { try { projection.stop(); } catch (Exception ignored) { } projection = null; }
@@ -220,7 +236,12 @@ public final class CaptureService extends Service {
             ui.postDelayed(() -> {
                 KeyService ks = KeyService.on;
                 if (ks == null) { setOverlaysVisible(true); runWithProjection(what); return; }
-                ks.shoot(b -> { setOverlaysVisible(true); if (b == null) runWithProjection(what); else handleShot(what, b); });
+                ks.shoot((b, secure) -> {
+                    setOverlaysVisible(true);
+                    if (b != null && !isBlack(b)) { handleShot(what, b); return; }
+                    if (secure) { toast("That app blocks screenshots, so it can't be captured"); return; }
+                    runWithProjection(what);
+                });
             }, 260);
             return;
         }
@@ -238,14 +259,52 @@ public final class CaptureService extends Service {
     }
 
     /** Hides our own windows, takes the next frame of the screen, then opens the snip / picker / extractor. */
-    void grab(final String what) {
+    void grab(final String what) { grab(what, false); }
+
+    void grab(final String what, final boolean retried) {
         setOverlaysVisible(false);
-        ui.postDelayed(() -> {
-            Bitmap b = latestFrame(0);
-            setOverlaysVisible(true);
-            if (b == null) { toast("Couldn't capture the screen"); return; }
-            handleShot(what, b);
-        }, 260);
+        final long hiddenAt = SystemClock.uptimeMillis();
+        new Thread(() -> {
+            // wait for a frame drawn after our buttons were hidden (up to about a second); a still screen sends none,
+            // and then the newest frame we have is already what's on screen
+            long until = hiddenAt + 1000;
+            while (SystemClock.uptimeMillis() < until) {
+                synchronized (frameLock) { if (held != null && heldAt > hiddenAt + 120) break; }
+                SystemClock.sleep(40);
+            }
+            final Bitmap b = latestFrame(0);
+            ui.post(() -> {
+                setOverlaysVisible(true);
+                if (b == null || isBlack(b)) { captureFailed(what, retried, b != null); return; }
+                handleShot(what, b);
+            });
+        }, "SozinGrab").start();
+    }
+
+    long askedAgainAt;
+
+    /** Black or missing picture: Android stopped the screen share (or it was set to one app). Ask for a fresh share once. */
+    void captureFailed(String what, boolean retried, boolean black) {
+        if (!retried && SystemClock.uptimeMillis() - askedAgainAt > 30000) {
+            askedAgainAt = SystemClock.uptimeMillis();
+            releaseProjection();
+            toast(black ? "The screen share showed black. Choose \"Entire screen\" and tap Start" : "The screen share stopped. Tap Start to capture again");
+            startActivity(new Intent(this, ProjectionActivity.class).putExtra(ProjectionActivity.EXTRA_THEN, what).putExtra("retry", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        toast(black ? "That app blocks screen capture (it shows black)" : "Couldn't capture the screen");
+    }
+
+    /** True when a picture is (almost) all black: checks a grid of 24 x 24 points. */
+    static boolean isBlack(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        if (w < 2 || h < 2) return true;
+        for (int y = 0; y < 24; y++)
+            for (int x = 0; x < 24; x++) {
+                int c = b.getPixel(x * (w - 1) / 23, y * (h - 1) / 23);
+                if (((c >> 16) & 255) > 10 || ((c >> 8) & 255) > 10 || (c & 255) > 10) return false;
+            }
+        return true;
     }
 
     /** Screenshot (whole screen) saves at once and shows Edit / Close; the snip pill follows the snipping area. */
@@ -263,26 +322,33 @@ public final class CaptureService extends Service {
         startActivity(s);
     }
 
+    final Object frameLock = new Object();
+    Image held;
+    long heldAt;
+    android.os.HandlerThread frames;
+    android.os.Handler frameHandler;
+
+    /** The newest frame of the screen as a bitmap, or null if there is none yet. */
     Bitmap latestFrame(int tries) {
-        Image img = null;
-        try {
-            img = reader == null ? null : reader.acquireLatestImage();
-            if (img == null) {
-                if (tries < 8) { SystemClock.sleep(60); return latestFrame(tries + 1); }
+        for (int t = tries; t < 10; t++) {
+            synchronized (frameLock) { if (held != null) break; }
+            SystemClock.sleep(60);
+        }
+        synchronized (frameLock) {
+            if (held == null) return null;
+            try {
+                Image.Plane pl = held.getPlanes()[0];
+                ByteBuffer buf = pl.getBuffer();
+                buf.rewind();
+                int ps = pl.getPixelStride(), rs = pl.getRowStride(), w = held.getWidth(), h = held.getHeight();
+                Bitmap padded = Bitmap.createBitmap(rs / ps, h, Bitmap.Config.ARGB_8888);
+                padded.copyPixelsFromBuffer(buf);
+                Bitmap b = Bitmap.createBitmap(padded, 0, 0, w, h);
+                if (b != padded) padded.recycle();
+                return b.isMutable() ? b : b.copy(Bitmap.Config.ARGB_8888, true);
+            } catch (Exception e) {
                 return null;
             }
-            Image.Plane pl = img.getPlanes()[0];
-            ByteBuffer buf = pl.getBuffer();
-            int ps = pl.getPixelStride(), rs = pl.getRowStride(), w = img.getWidth(), h = img.getHeight();
-            Bitmap padded = Bitmap.createBitmap(rs / ps, h, Bitmap.Config.ARGB_8888);
-            padded.copyPixelsFromBuffer(buf);
-            Bitmap b = Bitmap.createBitmap(padded, 0, 0, w, h);
-            if (b != padded) padded.recycle();
-            return b.isMutable() ? b : b.copy(Bitmap.Config.ARGB_8888, true);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (img != null) img.close();
         }
     }
 

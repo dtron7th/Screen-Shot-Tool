@@ -3,6 +3,7 @@ package com.dtron.snippet;
 import android.app.Activity;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Bundle;
 
 /**
@@ -16,7 +17,11 @@ public final class ProjectionActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(m.createScreenCaptureIntent(), REQ);
+        // Android 14+: share the entire screen only. A "single app" share turns black as soon as you switch programs.
+        Intent ask = Build.VERSION.SDK_INT >= 34
+                ? m.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                : m.createScreenCaptureIntent();
+        startActivityForResult(ask, REQ);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {

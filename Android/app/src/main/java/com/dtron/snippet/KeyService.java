@@ -20,7 +20,8 @@ public final class KeyService extends AccessibilityService {
     static boolean learning;
     static final int MODS = KeyEvent.META_CTRL_ON | KeyEvent.META_ALT_ON | KeyEvent.META_SHIFT_ON | KeyEvent.META_META_ON;
 
-    interface Shot { void done(Bitmap b); }
+    /** b is null when it failed; secure = the app on screen blocks screenshots. */
+    interface Shot { void done(Bitmap b, boolean secure); }
 
     @Override protected void onServiceConnected() { on = this; }
     @Override public boolean onUnbind(Intent i) { on = null; return super.onUnbind(i); }
@@ -80,20 +81,37 @@ public final class KeyService extends AccessibilityService {
         catch (Exception ex) { Toast.makeText(this, "Open Sozin Snippet Tool once, then try " + name(this) + " again", Toast.LENGTH_SHORT).show(); }
     }
 
-    /** Takes a screenshot of the whole screen (Android 11+). Calls back on the main thread; null if it failed. */
-    void shoot(final Shot done) {
-        if (Build.VERSION.SDK_INT < 30) { done.done(null); return; }
-        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-            @Override public void onSuccess(ScreenshotResult r) {
-                Bitmap b = null;
-                try {
-                    Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
-                    if (hw != null) { b = hw.copy(Bitmap.Config.ARGB_8888, true); hw.recycle(); }
-                } catch (Exception ignored) { }
-                try { r.getHardwareBuffer().close(); } catch (Exception ignored) { }
-                done.done(b);
-            }
-            @Override public void onFailure(int code) { done.done(null); }
-        });
+    /** Takes a screenshot of the whole screen (Android 11+). Calls back on the main thread.
+     *  Android allows about 3 a second and sometimes fails right after you switch apps, so it tries again a few times;
+     *  a black picture (the new app not drawn yet) is retried too. */
+    void shoot(final Shot done) { shoot(done, 0); }
+
+    void shoot(final Shot done, final int attempt) {
+        if (Build.VERSION.SDK_INT < 30) { done.done(null, false); return; }
+        final android.os.Handler h = new android.os.Handler(getMainLooper());
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult r) {
+                    Bitmap b = null;
+                    try {
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
+                        if (hw != null) { b = hw.copy(Bitmap.Config.ARGB_8888, true); hw.recycle(); }
+                    } catch (Exception ignored) { }
+                    try { r.getHardwareBuffer().close(); } catch (Exception ignored) { }
+                    if ((b == null || CaptureService.isBlack(b)) && attempt < 3) {
+                        h.postDelayed(() -> shoot(done, attempt + 1), 380);
+                        return;
+                    }
+                    done.done(b, false);
+                }
+                @Override public void onFailure(int code) {
+                    if (code == 6) { done.done(null, true); return; }          // ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+                    if (attempt < 3) { h.postDelayed(() -> shoot(done, attempt + 1), 400); return; }   // too soon after the last one, or the switch
+                    done.done(null, false);
+                }
+            });
+        } catch (Exception e) {
+            if (attempt < 3) h.postDelayed(() -> shoot(done, attempt + 1), 400); else done.done(null, false);
+        }
     }
 }
